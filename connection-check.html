@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>CA2027 · V7 連線檢查</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f5f7; color: #18181b; font: 1rem/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    main { width: min(100%, 35rem); padding: 2rem 1rem; margin: auto; }
+    section { padding: clamp(1rem, 4vw, 2rem); background: #fff; border: 1px solid #e7e7ec; border-radius: 1.25rem; }
+    h1 { margin: 0 0 .65rem; font-size: clamp(1.45rem, 5vw, 2rem); line-height: 1.25; }
+    p { margin: .65rem 0 1rem; }
+    label { display: block; font-weight: 600; }
+    input, button { min-height: 46px; width: 100%; border-radius: .65rem; font: inherit; }
+    input { margin: .4rem 0 .8rem; padding: .5rem .7rem; border: 1px solid #a3a3ac; }
+    button { border: 0; padding: .55rem 1rem; background: #18181b; color: #fff; font-weight: 650; cursor: pointer; }
+    [disabled] { opacity: .62; cursor: default; }
+    :focus-visible { outline: 3px solid #0068b8; outline-offset: 2px; }
+    #context { font-size: .92rem; color: #50505a; }
+    #status { margin: 1rem 0 0; padding: .7rem .8rem; border-radius: .65rem; background: #f5f5f7; overflow-wrap: anywhere; }
+    #status:empty { display: none; }
+  </style>
+</head>
+<body>
+  <main><section>
+    <h1>V7 連線檢查</h1>
+    <p id="context">貼上新 V7 Apps Script 網頁應用程式部署的 /exec 網址，確認這個頁面能收到它的回應。</p>
+    <form id="check">
+      <label for="endpoint">V7 網頁應用程式網址</label>
+      <input id="endpoint" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec"
+             autocomplete="off" spellcheck="false" required>
+      <button id="submit" type="submit" disabled>測試連線</button>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+    <noscript><p>請開啟瀏覽器的 JavaScript 再測試。</p></noscript>
+  </section></main>
+  <script>
+    window.CA_CONFIG = {mode: 'pilot', endpoint: ''};
+  </script>
+  <script src="./transport.js"></script>
+  <script src="./api.js"></script>
+  <script>
+    (() => {
+      const endpoint = document.querySelector('#endpoint');
+      const submit = document.querySelector('#submit');
+      const status = document.querySelector('#status');
+      const published = location.origin === 'https://liii-t.github.io' &&
+        location.pathname === '/CA2027-V7/connection-check.html';
+      const validEndpoint = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/;
+
+      if (!published) {
+        document.querySelector('#context').textContent = '此頁目前在預覽位置。要驗證 V7 網站，請從新 GitHub Pages 網址開啟 connection-check.html 再測試。';
+      }
+      if (typeof CAApi === 'undefined' || typeof CATransport === 'undefined' || CAApi.demo) {
+        status.textContent = '請將 connection-check.html 放在新 V7 儲存庫的根目錄，與 transport.js 和 api.js 放在同一層，再從該網站開啟。';
+        return;
+      }
+      submit.disabled = false;
+      endpoint.addEventListener('input', () => { status.textContent = ''; });
+      document.querySelector('#check').addEventListener('submit', async event => {
+        event.preventDefault();
+        if (submit.disabled) return;
+        const url = endpoint.value.trim();
+        if (!validEndpoint.test(url)) {
+          status.textContent = '請使用新 V7 部署提供的完整 /exec 網址。';
+          endpoint.focus();
+          return;
+        }
+        endpoint.disabled = true;
+        submit.disabled = true;
+        CA_CONFIG.endpoint = url;
+        status.textContent = '正在等候新 V7 後端回應…';
+        try {
+          const probe = CAApi.token().slice(0, 32);
+          const data = await CAApi.request('health', {probe});
+          if (data?.service !== 'CA2027-V7' || data.stage !== 'connection-only' ||
+              data.probe !== probe || !Array.isArray(data.members) ||
+              data.members.length !== 0 || data.guestEnabled !== false) {
+            status.textContent = '收到回應，但與這次 V7 連線檢查的格式不符。請核對新部署的程式版本及網址。';
+            return;
+          }
+          status.textContent = published
+            ? 'GitHub Pages → V7 Apps Script 連線通過。已核對本次測試碼。'
+            : '預覽位置 → V7 Apps Script 連線通過。GitHub Pages 的連線仍待從新網站驗證。';
+        } catch (error) {
+          status.textContent = error?.code === 'OFFLINE' ? '瀏覽器顯示離線，恢復網路後請再試。'
+            : '測試未通過。請核對新部署的 /exec 網址、網頁應用程式存取設定及網路；也可能是瀏覽器無法讀取跨來源回應。';
+        } finally {
+          CA_CONFIG.endpoint = '';
+          endpoint.disabled = false;
+          submit.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
