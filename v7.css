@@ -490,3 +490,8 @@ body[data-shared-read] .main:not([data-card-layout=grid]):not([data-card-layout=
   grid-template-columns: minmax(0,1fr) auto;
   grid-template-areas: "info amount" "actions actions";
 }
+
+/* Original trip artwork; use the same files on sign-in and member surfaces. */
+.v7-brandmark{display:grid;place-items:center;overflow:hidden;padding:0;background:transparent}
+.v7-brandmark img{width:100%;height:100%;object-fit:cover;display:block}
+.v7-inline-avatar{display:inline-block;width:24px;height:24px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-inline-end:5px}

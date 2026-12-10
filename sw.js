@@ -1,8 +1,8 @@
 /* Cache the public shell for this Pages path only. Authenticated calls are POSTs. */
 const scope = self.registration.scope;
 const prefix = 'ca2027-v7-shell:' + encodeURIComponent(scope) + ':';
-const cacheName = prefix + 'shared-read-1';
-const assets = ['./','./index.html','./config.js','./api.js','./shared-read.js','./transport.js','./model.js','./travel.js','./app.js','./v7.js','./design-system.css','./v7.css','./manifest.json','./assets/apple-touch-icon.png','./assets/icon-192.png','./assets/icon-512.png'];
+const cacheName = prefix + 'shared-read-brand-2';
+const assets = ['./','./index.html','./config.js','./api.js','./shared-read.js','./transport.js','./model.js','./travel.js','./app.js','./v7.js','./design-system.css','./v7.css','./manifest.json','./assets/apple-touch-icon.png','./assets/icon-192.png','./assets/icon-512.png','./assets/avatar-mom.png','./assets/avatar-qing.png','./assets/avatar-ting.png','./assets/avatar-jia.png'];
 const urls = new Set(assets.map(path => new URL(path, scope).href));
 const shell = new URL('index.html', scope).href;
 const config = new URL('config.js', scope).href;
