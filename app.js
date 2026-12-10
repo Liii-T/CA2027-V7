@@ -1,0 +1,801 @@
+
+    let MEMBERS = [];
+
+    let MEMBER_AVATARS = {};
+    const fileDownloadIcon = '<svg class="ui-icon file-download-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>';
+
+    const TAB_CONFIG = {
+      itinerary: { label: '總行程', keywords: ['👍 行程表', '行程表', '行程'] },
+      tickets:   { label: '訂票夾' },
+      exp:       { label: '體驗',   keywords: ['🎟️體驗', '體驗'], unit: '項' },
+      food:      { label: '食物',   keywords: ['🍔食物', '食物'], unit: '家' },
+      hotel:     { label: '住宿',   keywords: ['🏨飯店', '飯店', '住宿'], unit: '間' },
+      todo:      { label: '待辦',   keywords: ['✅待辦清單', '待辦清單', '待辦', '代辦'] },
+      expenses:  { label: '已消費', keywords: ['💰', '花費', '消費', '記帳', '分帳', 'sheet'] },
+      wardrobe:  { label: '共享衣櫥' },
+      packing:   { label: '我的行李清單' }
+    };
+
+    const REGION_STYLES = {
+      yvr_airport: { label: '溫哥華機場', bg: '#eef2f5', text: '#475569', dot: '#64748b' },
+      banff:       { label: '班夫',       bg: '#e0f2fe', text: '#0369a1', dot: '#0284c7' },
+      calgary:     { label: '卡加利',     bg: '#fef3c7', text: '#b45309', dot: '#d97706' },
+      yellowknife: { label: '黃刀鎮',     bg: '#ede9fe', text: '#6d28d9', dot: '#7c3aed' },
+      vancouver:   { label: '溫哥華市區', bg: '#fce7f3', text: '#be185d', dot: '#db2777' },
+      flight:      { label: '返程航班',   bg: '#f1f5f9', text: '#64748b', dot: '#94a3b8' }
+    };
+
+    let DAY_REGION_MAP = {};
+    let tripStart = "";
+
+    const CAT_COLORS = {
+      '交通接駁': { bg: '#eef2f5', text: '#475569', activeBg: '#475569' },
+      '交通':     { bg: '#eef2f5', text: '#475569', activeBg: '#475569' },
+      '景點體驗': { bg: '#fce7f3', text: '#be185d', activeBg: '#db2777' },
+      '景點門票': { bg: '#f3e8ff', text: '#7e22ce', activeBg: '#9333ea' },
+      '冬季戶外': { bg: '#e4f0f7', text: '#24658d', activeBg: '#24658d' },
+      '景點套票': { bg: '#fef3c7', text: '#b45309', activeBg: '#d97706' },
+      '觀光餐飲': { bg: '#ffedd5', text: '#c2410c', activeBg: '#ea580c' },
+      '節慶體驗': { bg: '#e0e7ff', text: '#4338ca', activeBg: '#4f46e5' },
+      '裝備租借': { bg: '#ccfbf1', text: '#0f766e', activeBg: '#0d9488' },
+      '市集體驗': { bg: '#d1fae5', text: '#047857', activeBg: '#059669' },
+      '行程休整': { bg: '#f5f5f4', text: '#57534e', activeBg: '#57534e' },
+      '住宿':     { bg: '#fef3c7', text: '#b45309', activeBg: '#d97706' },
+      '保險':     { bg: '#d1fae5', text: '#047857', activeBg: '#059669' },
+      '外套':     { bg: '#e4f0f7', text: '#24658d', activeBg: '#24658d' },
+      '上衣':     { bg: '#fce7f3', text: '#be185d', activeBg: '#db2777' },
+      '下著':     { bg: '#eef2f5', text: '#475569', activeBg: '#475569' },
+      '洋裝':     { bg: '#f3e8ff', text: '#7e22ce', activeBg: '#9333ea' },
+      '配件':     { bg: '#fef3c7', text: '#b45309', activeBg: '#d97706' },
+      '鞋靴':     { bg: '#ffedd5', text: '#c2410c', activeBg: '#ea580c' },
+      '✈️ 機票':  { bg: '#e0f2fe', text: '#0369a1', activeBg: '#0284c7' },
+      '🏨 住宿':  { bg: '#fef3c7', text: '#b45309', activeBg: '#d97706' },
+      '🚅 交通':  { bg: '#eef2f5', text: '#475569', activeBg: '#475569' },
+      '🎟️ 門票':  { bg: '#f3e8ff', text: '#7e22ce', activeBg: '#9333ea' },
+      '🛡️ 保險':  { bg: '#d1fae5', text: '#047857', activeBg: '#059669' },
+      '📄 其他':  { bg: '#f1f5f9', text: '#64748b', activeBg: '#64748b' }
+    };
+
+    const FALLBACK_PALETTE = [
+      { bg: '#e4f0f7', text: '#24658d', activeBg: '#24658d' },
+      { bg: '#fce7f3', text: '#be185d', activeBg: '#db2777' },
+      { bg: '#fef3c7', text: '#b45309', activeBg: '#d97706' },
+      { bg: '#d1fae5', text: '#047857', activeBg: '#059669' },
+      { bg: '#f3e8ff', text: '#7e22ce', activeBg: '#9333ea' },
+      { bg: '#ffedd5', text: '#c2410c', activeBg: '#ea580c' }
+    ];
+
+    function getCatStyle(cat) {
+      if (CAT_COLORS[cat]) return CAT_COLORS[cat];
+      let hash = 0;
+      const str = String(cat || '');
+      for (let i = 0; i < str.length; i++) hash = str.charCodeAt(i) + ((hash << 5) - hash);
+      return FALLBACK_PALETTE[Math.abs(hash) % FALLBACK_PALETTE.length];
+    }
+
+    function normalizeRegionKey(text) {
+      const s = String(text || '').toLowerCase();
+      if (s.includes('班夫') || s.includes('banff')) return 'banff';
+      if (s.includes('卡加利') || s.includes('calgary')) return 'calgary';
+      if (s.includes('黃刀') || s.includes('yellowknife')) return 'yellowknife';
+      if (s.includes('機場')) return 'yvr_airport';
+      if (s.includes('溫哥華') || s.includes('vancouver')) return 'vancouver';
+      return 'other';
+    }
+
+    let currentTab = 'itinerary';
+    const cache = {};
+    let plannerMap = {};
+    let selectedDayKey = 'Day1';
+    let loadToken = 0;
+
+    // Action Sheet 狀態
+    let addSheetState = { slot: '早', mode: 'pool', source: 'ALL', showAllRegions: false };
+    let editSheetState = null;
+
+    let tripFilter = { region: 'ALL', category: 'ALL', onlyChecked: false };
+    let todoFilter = { section: 'ALL', priority: 'ALL', onlyPending: false, mine: false };
+    let expFilter = { type: 'ALL', payer: 'ALL' };
+    let wFilter = { owner: 'ALL', cat: 'ALL', onlyBorrowed: false };
+    let ticketFilter = { cat: 'ALL' };
+
+    let currentUser = '';
+    let hasPickedIdentity = false;
+    let pendingUploadBase64 = '';
+    let modalContext = null;
+    let modalImgPos = 0;
+    let touchStartX = 0;
+
+    // 五個主要入口；子頁切換保留各群組上次選取的分頁。
+    const groupTabs = {plan:'exp', prep:'todo'};
+    const reviewPages = ['tickets', 'exp', 'food', 'hotel', 'todo', 'wardrobe', 'packing', 'expenses'];
+    const reviewNarrow = window.matchMedia('(max-width:760px)');
+    const reviewLayouts = ['list', 'grid', 'mixed'];
+    const reviewModes = {};
+    for (const page of reviewPages) {
+      try {
+        const mode = localStorage.getItem('ca2027.layout.' + page);
+        if (reviewLayouts.includes(mode)) reviewModes[page] = mode;
+      } catch {}
+    }
+    function defaultReviewLayout() {
+      if (currentTab === 'wardrobe') return 'grid';
+      return !reviewNarrow.matches && ['tickets','exp','food','hotel'].includes(currentTab) ? 'grid' : 'list';
+    }
+    function updateReviewLayout() {
+      const main = document.querySelector('.main');
+      const control = document.getElementById('review-layout');
+      control.hidden = !reviewPages.includes(currentTab);
+      const preference = reviewModes[currentTab];
+      const mode = preference || defaultReviewLayout();
+      if (preference && !control.hidden) main.dataset.cardLayout = preference;
+      else delete main.dataset.cardLayout;
+      control.querySelectorAll('[data-layout]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.layout === mode));
+      });
+    }
+    function selectReviewLayout(mode) {
+      if (!reviewPages.includes(currentTab) || !reviewLayouts.includes(mode)) return;
+      reviewModes[currentTab] = mode;
+      try { localStorage.setItem('ca2027.layout.' + currentTab, mode); } catch {}
+      updateReviewLayout();
+    }
+    reviewNarrow.addEventListener('change', updateReviewLayout);
+    function groupFor(tab) { return ['exp','food','hotel'].includes(tab) ? 'plan' : ['todo','wardrobe','packing'].includes(tab) ? 'prep' : tab; }
+    function openGroup(group) { switchTab(groupTabs[group] || group); }
+    function updatePageChrome() {
+      const group = groupFor(currentTab);
+      if (group === 'plan' || group === 'prep') groupTabs[group] = currentTab;
+      document.querySelector('.main').dataset.view = currentTab;
+      updateReviewLayout();
+      document.getElementById('subnav-plan').hidden = group !== 'plan';
+      document.getElementById('subnav-todo').hidden = group !== 'prep';
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        const on = b.dataset.group ? b.dataset.group === group : b.dataset.tab === currentTab;
+        b.classList.toggle('active',on);
+        if(on) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
+        if(on){const parent=b.parentElement;parent.style.setProperty('--selection',Array.from(parent.querySelectorAll('.tab-btn')).indexOf(b));}
+      });
+    }
+    // V7 pilot boot is handled by the access gate.
+
+
+    function renderHeaderAvatar() {
+      const avEl = document.getElementById('global-user-avatar');
+      if (avEl) {
+        avEl.innerHTML = typeof V7 !== 'undefined' && !V7.readOnly && V7.memberAvatar
+          ? V7.memberAvatar('header')
+          : '<span class="v7-avatar v7-header-avatar" aria-hidden="true">🐷</span>';
+      }
+    }
+
+    function renderMemberPills() {
+      const nameEl = document.getElementById('global-user-name');
+      if (nameEl) nameEl.textContent = currentUser;
+      renderHeaderAvatar();
+      document.getElementById('member-pills').innerHTML = MEMBERS.map(m =>
+        `<button class="member-pill ${currentUser === m ? 'active' : ''}" onclick="setCurrentUser('${escAttr(m)}')">${esc(m)}</button>`
+      ).join('');
+    }
+
+    function openIdentityModal(){V7.openSettings();}
+    function setCurrentUser(name){if(name!==currentUser)V7.openSettings();}
+    function switchTab(tabKey, btnEl) {
+      if(planDrag)finishPlanDrag(null,true);
+      if (currentTab === tabKey) return;
+      ++loadToken;
+      currentTab = tabKey;
+      updatePageChrome();
+      window.scrollTo({top: 0, behavior: 'auto'});
+      document.getElementById('wardrobe-bar').style.display = tabKey === 'wardrobe' ? 'flex' : 'none';
+      document.getElementById('top-panel').innerHTML = '';
+      document.getElementById('filters').innerHTML = '';
+
+      tripFilter = { region: 'ALL', category: 'ALL', onlyChecked: false };
+      todoFilter = { section: 'ALL', priority: 'ALL', onlyPending: false, mine: false };
+      expFilter = { type: 'ALL', payer: 'ALL' };
+      wFilter = { owner: 'ALL', cat: 'ALL', onlyBorrowed: false };
+      ticketFilter = { cat: 'ALL' };
+
+      loadTab(tabKey);
+      renderClocks();
+    }
+
+    function reloadCurrentTab(){V7.sync(true);}
+    function renderCurrentTab() {
+      if (currentTab === 'itinerary') renderItinerary();
+      else if (currentTab === 'tickets') renderTickets();
+      else if (currentTab === 'todo') renderTodo();
+      else if (currentTab === 'expenses') renderExpenses();
+      else if (currentTab === 'wardrobe') renderWardrobe();
+      else if (currentTab === 'packing') renderPacking();
+      else renderTripTab();
+    }
+
+    function setTicketFilter(cat) {
+      ticketFilter.cat = cat;
+      renderTickets();
+    }
+
+    function renderTickets() {
+      const items = cache.tickets || [];
+      document.getElementById('top-panel').innerHTML = `
+        <section class="wardrobe-bar">
+          <div>
+            <div style="font-size:15px;font-weight:700;">🎫 機票與訂票憑證夾</div>
+            <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">已收錄 ${items.length} 份憑證 · ${items.filter(t=>V7.hasTicket(t.id)).length} 份已離線保存</div>
+          </div>
+          <button class="upload-cta" onclick="editTicket()">＋ 上傳機票／憑證</button><button class="ticket-btn v7-bulk" onclick="V7.downloadAll()">${fileDownloadIcon}全部離線保存</button>
+        </section>`;
+
+      const cats = ['ALL', '✈️ 機票', '🏨 住宿', '🚅 交通', '🎟️ 門票', '🛡️ 保險', '📄 其他'];
+      document.getElementById('filters').innerHTML = `
+        <div class="filter-row">
+          ${cats.map(c => {
+            const cnt = c === 'ALL' ? items.length : items.filter(i => i.category === c).length;
+            return `<button class="chip ${ticketFilter.cat === c ? 'active' : ''}" onclick="setTicketFilter('${escAttr(c)}')">${c === 'ALL' ? '全部憑證' : c} (${cnt})</button>`;
+          }).join('')}
+        </div>`;
+
+      const list = items.filter(t => ticketFilter.cat === 'ALL' || t.category === ticketFilter.cat);
+      if (!list.length) {
+        document.getElementById('app').innerHTML = '<div class="state-box">這個類別尚無憑證，可新增紀錄並上傳檔案。</div>';
+        return;
+      }
+
+      document.getElementById('app').innerHTML = `<div class="ticket-grid">${list.map(t => {
+        const catSt = getCatStyle(t.category);
+        return `
+          <article class="ticket-card">
+            <div class="ticket-head">
+              <div>
+                <div class="tags">
+                  <span class="tag" style="background:${catSt.bg};color:${catSt.text};">${esc(t.category)}</span>
+                  ${t.date ? `<span class="tag">📅 ${esc(t.date)}</span>` : ''}
+                </div>
+                <h3 class="card-title" style="margin-bottom:0;">${esc(t.title)}</h3>
+              </div>
+              <button type="button" class="record-edit-btn edit-icon-button" aria-label="編輯憑證：${esc(t.title)}" title="編輯憑證" onclick="editTicket('${t.id}')">${EDIT_PENCIL_ICON}</button>
+            </div>
+            ${t.bookingCode ? `<div><span class="ticket-pnr" onclick="copyBookingCode('${escAttr(t.bookingCode)}')">🔖 ${esc(t.bookingCode)} <small style="color:var(--teal);font-family:inherit;">點此複製</small></span></div>` : ''}
+            ${t.note ? `<div class="meta-list"><div class="meta-item"><span class="meta-icon">📝</span><span style="white-space:pre-line;">${esc(t.note)}</span></div></div>` : ''}
+            <div style="font-size:11.5px;color:var(--text-muted);">來源：${esc(t.uploader || '旅伴')}${t.createdAt ? ' · ' + esc(t.createdAt) : ''}</div>
+            <div class="ticket-links"><span>${esc(ticketDays(t.id)||'尚未綁定行程')}</span><button class="mini-btn" onclick="bindTicket('${t.id}')">綁定行程</button><button class="mini-btn" onclick="manageFiles('tickets','${t.id}')">附件</button></div><div class="ticket-actions">
+              ${t.offlineFile ? `<button class="ticket-btn primary" onclick="V7.previewTicket('${escAttr(t.id)}')">預覽憑證</button><button class="ticket-btn" onclick="V7.toggleTicket('${escAttr(t.id)}')">${V7.hasTicket(t.id)?'✓ 已保存 · 移除':fileDownloadIcon+'離線保存'}</button>` : '<span style="font-size:12px;color:var(--text-muted);">未提供可下載檔案</span>'}
+            </div>
+          </article>`;
+      }).join('')}</div>`;
+    }
+
+    function copyBookingCode(code) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(() => showToast('✓ 已複製訂單編號：' + code));
+      } else {
+        showToast('訂單編號：' + code);
+      }
+    }
+
+    function fixedItineraryDate(dayKey){const n=Number(String(dayKey).replace(/^Day/,''));if(!tripStart||!Number.isInteger(n)||n<1)return '';const d=new Date(tripStart+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n-1);return Number.isNaN(d.getTime())?'':d.toISOString().slice(0,10);}
+    function matchesItineraryDate(value, dayKey) {
+      const expected = fixedItineraryDate(dayKey);
+      if (!expected) return false;
+      const raw = String(value ?? '').trim();
+      const match = raw.match(/^(?:(\d{4})[-/])?(\d{1,2})[-/](\d{1,2})$/);
+      if (!match) return false;
+      const [, year, month, day] = match;
+      return `${year || expected.slice(0,4)}-${month.padStart(2, '0')}-${day.padStart(2, '0')}` === expected;
+    }
+
+    function parseItinerary(payload) {
+      const rows = payload.rows || [];
+      let dayHeaderIdx = -1;
+      const dayCols = [];
+      for (let i = 0; i < rows.length; i++) {
+        const found = [];
+        rows[i].cells.forEach((v, cIdx) => {
+          const s = String(v || '').replace(/\s+/g, '');
+          if (s.toLowerCase().startsWith('day') && s.length <= 6) found.push({ colIdx: cIdx, label: s });
+        });
+        if (found.length >= 3) { dayHeaderIdx = i; found.forEach(f => dayCols.push(f)); break; }
+      }
+      if (dayHeaderIdx === -1) return { days: [], byKey: {} };
+
+      const days = dayCols.map(d => ({ dayKey: d.label, date: fixedItineraryDate(d.label), extra: [], stay: '', cost: '' }));
+      let passedStay = false;
+      let dateRowSeen = false;
+      let passedSchedule = false;
+      for (let i = dayHeaderIdx + 1; i < rows.length; i++) {
+        const cells = rows[i].cells;
+        const rowTag = String(cells[0] || '').trim();
+        if (rowTag === '早' || rowTag === '午' || rowTag === '晚') { passedSchedule = true; continue; }
+        // 日期列只辨識一次，且必須在行程內容之前；混入的備註不會被丟棄。
+        const dateMatches = (!dateRowSeen && !passedSchedule && !passedStay && (!rowTag || rowTag === '日期'))
+          ? dayCols.map(d => matchesItineraryDate(cells[d.colIdx], d.label)) : [];
+        const matchCount = dateMatches.filter(Boolean).length;
+        const isDateRow = matchCount >= 2 || (matchCount === 1 && (rowTag === '日期' || i === dayHeaderIdx + 1));
+        if (isDateRow) dateRowSeen = true;
+        if (rowTag === '住') {
+          passedStay = true;
+          dayCols.forEach((d, idx) => { days[idx].stay = String(cells[d.colIdx] || '').trim(); });
+        } else {
+          dayCols.forEach((d, idx) => {
+            const val = String(cells[d.colIdx] || '').trim();
+            if (!val || (isDateRow && dateMatches[idx])) return;
+            if (passedStay || val.includes('💰')) days[idx].cost = days[idx].cost ? days[idx].cost + '\n' + val : val;
+            else days[idx].extra.push(val);
+          });
+        }
+      }
+      const byKey = {};
+      days.forEach(d => { byKey[d.dayKey] = d; });
+      return { days, byKey };
+    }
+
+    function selectCalendarDay(dayKey) {
+      if(planDrag)finishPlanDrag(null,true);
+      if(!guardPlanWrite())return;
+      selectedDayKey = dayKey;
+      renderItinerary();
+    }
+
+    function getSourceIcon(src, title) {
+      if (title && (title.startsWith('✈️') || title.startsWith('🚅') || title.startsWith('🚃') || title.startsWith('💤'))) return '';
+      if (src === '體驗') return '🎟️ ';
+      if (src === '食物') return '🍔 ';
+      if (src === '交通') return '✈️ ';
+      if (src === '自訂') return '📌 ';
+      return '📍 ';
+    }
+
+    // Read thumbnails from the already-loaded source record. No extra fetch or file copy.
+    function renderPlanThumbnail(plan) {
+      if (!plan.sourceId) return '';
+      const kind = ['exp','food','hotel'].find(k => {
+        const source = rec(k,plan.sourceId);
+        return source && !source.deleted;
+      });
+      if (!kind) return '';
+      const source = rec(kind,plan.sourceId), image = source.images?.[0];
+      if (!image || !/^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[a-zA-Z0-9+/=]+$/.test(image)) return '';
+      const fallback = kind==='food'?'🍽️':kind==='hotel'?'🏠':'✧';
+      return `<button type="button" class="plan-thumb-btn" aria-label="查看${esc(source.name)}詳細資訊" onclick="showTripDetail('${kind}','${escAttr(source.id)}')"><span class="plan-thumb-fallback" aria-hidden="true">${fallback}</span><img class="plan-thumb" src="${esc(image)}" alt="" loading="lazy" decoding="async" draggable="false" onerror="this.hidden=true"></button>`;
+    }
+
+    function renderItinerary() {
+      const data = cache.itinerary;
+      if (!data || !data.days.length) {
+        document.getElementById('app').innerHTML = '<div class="state-box">找不到 Day1～Day13 的行程資料。</div>';
+        return;
+      }
+      if (!data.byKey[selectedDayKey]) selectedDayKey = data.days[0].dayKey;
+
+      const calDates=[];const first=new Date(tripStart+'T00:00:00Z');const num=data.days.length;const lead=first.getUTCDay();const total=Math.ceil((lead+num)/7)*7;for(let i=0;i<total;i++){const d=new Date(first);d.setUTCDate(first.getUTCDate()+i-lead);const dayIndex=i-lead;calDates.push({d:(d.getUTCMonth()+1)+'/'+d.getUTCDate(),...(dayIndex>=0&&dayIndex<num?{key:data.days[dayIndex].dayKey}:{})});}
+      let legendHtml = '';
+      ['banff', 'calgary', 'yellowknife', 'vancouver', 'yvr_airport'].forEach(k => {
+        const st = REGION_STYLES[k];
+        legendHtml += `<span class="legend-item" style="background:${st.bg};color:${st.text};"><span class="legend-dot" style="background:${st.dot};"></span>${st.label}</span>`;
+      });
+
+      let calGridHtml = '';
+      calDates.forEach(cell => {
+        if (!cell.key) {
+          calGridHtml += `<div class="cal-cell empty"><div class="cal-cell-top"><span>${cell.d}</span></div></div>`;
+          return;
+        }
+        const info = DAY_REGION_MAP[cell.key] || { main: 'flight', display: cell.key };
+        const st = REGION_STYLES[info.main] || REGION_STYLES.flight;
+        const planCnt = (plannerMap[cell.key] || []).length;
+        const isSel = selectedDayKey === cell.key;
+
+        calGridHtml += `
+          <div class="cal-cell trip-day ${isSel ? 'selected' : ''}"
+               style="background:${st.bg};color:${st.text};"
+               role="button" tabindex="0" aria-pressed="${isSel}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectCalendarDay('${cell.key}')}" onclick="selectCalendarDay('${cell.key}')">
+            <div class="cal-cell-top"><span>${cell.d}</span><span class="cal-day-num">${cell.key}</span></div>
+            <div class="cal-city">${esc(info.display)}</div>
+            <div class="cal-count" aria-label="${planCnt} 項行程">${planCnt} 項</div>
+          </div>`;
+      });
+
+      document.getElementById('top-panel').innerHTML = `
+        <section class="cal-card"><div class="v7-clock" id="travel-clocks"></div>
+          <div class="cal-top">
+            <h2 class="cal-title">2027 年 2–3 月</h2><button class="mini-btn today-btn" onclick="goToday()">今天</button>
+            <div class="cal-legend">${legendHtml}</div>
+          </div>
+          <div class="cal-weekdays"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+          <div class="cal-grid">${calGridHtml}</div>
+        </section>`;
+      document.getElementById('filters').innerHTML = '';
+
+      const dayObj = data.byKey[selectedDayKey];
+      const dayRegion = DAY_REGION_MAP[selectedDayKey] || { main: 'flight', match: [], display: '' };
+      const dayStyle = REGION_STYLES[dayRegion.main] || REGION_STYLES.flight;
+      const dayPlan = plannerMap[selectedDayKey] || [];
+      const focusId = autoCurrentPlan(selectedDayKey);
+
+      const slotsHtml = ['早', '午', '晚'].map(slot => {
+        const slotItems = dayPlan.map((it, idx) => ({ ...it, idx })).filter(it => it.slot === slot);
+        const pillCls = slot === '早' ? 'slot-morning' : (slot === '午' ? 'slot-afternoon' : 'slot-evening');
+        const label = slot === '早' ? '🌅 早' : (slot === '午' ? '☀️ 午' : '🌙 晚');
+
+        const cardsHtml = slotItems.length
+          ? slotItems.map(it => `
+              <div class="it-card ${it.state==='cancelled'?'plan-cancelled':it.state==='done'?'plan-completed':it.id===focusId?'plan-current':''}" data-plan-index="${it.idx}" data-plan-id="${esc(it.id)}">
+                <button class="drag-handle" aria-label="拖曳排序 ${esc(it.title)}；點擊可編輯" onclick="onDragHandleClick(event,'${selectedDayKey}',${it.idx})">${DRAG_GRIP}</button>
+                ${renderPlanThumbnail(it)}
+                <button class="it-card-content" title="編輯行程" onclick="openEditSheet('${selectedDayKey}', ${it.idx})"><span class="edit-action-label">編輯行程：</span><span class="it-card-main">
+                  <span class="plan-time">${esc(it.start||'時間未定')}${it.end?'–'+esc(it.end):''} ${it.state==='done'?'<span class="plan-done">✓ 已完成</span>':it.state==='cancelled'?'<span class="plan-cancel-label">已取消</span>':`<span class="plan-active-label plan-auto-current" ${it.id===focusId?'':'hidden'}>目前行程</span>`}</span><span class="it-card-title" style="display:block">${getSourceIcon(it.source, it.title)}${esc(it.title)}</span>
+                  ${it.meta ? `<span class="it-card-meta" style="display:block">${esc(it.meta)}</span>` : ''}${it.state==='cancelled'?`<span class="plan-reason">取消原因：${esc(it.reason)}</span>`:''}
+                </span>
+                <span class="it-card-right">
+                  ${it.editor ? `<span class="it-editor-pill">${esc(it.editor)}</span>` : ''}
+                  <span class="it-chevron" aria-hidden="true">${EDIT_PENCIL_ICON}</span>
+                </span></button><div class="plan-quick">${it.state!=='cancelled'?`<button class="mini-btn ${it.state==='done'?'done-quick':''}" onclick="quickPlanStatus('${it.id}')" aria-pressed="${it.state==='done'}">${it.state==='done'?'撤銷完成':'完成'}</button>${it.state==='done'?'':`<button class="mini-btn plan-cancel-btn" onclick="cancelPlan('${it.id}')">取消行程</button>`}`:`<button class="mini-btn" onclick="restorePlan('${it.id}')">恢復行程</button>`}${it.ticketIds.map(t=>`<button class="mini-btn" onclick="V7.previewTicket('${t}')">憑證</button>`).join('')}${it.address?`<button class="mini-btn" onclick="navigateTo('${escAttr(it.address)}')">導航</button>`:''}</div>
+              </div>`).join('')
+          : `<div class="slot-empty">尚未安排行程</div>`;
+
+        return `
+          <div class="slot-block" data-slot="${slot}">
+            <div class="slot-block-head">
+              <span class="slot-pill ${pillCls}">${label}</span>
+              <button class="slot-add-btn" onclick="openAddSheet('${slot}')">＋ 新增</button>
+            </div>
+            <div class="slot-drop-list">${cardsHtml}</div>
+          </div>`;
+      }).join('');
+
+      document.getElementById('app').innerHTML = `
+        <section class="day-board ${dragSaving?'is-saving':''}">
+          <div class="day-board-head">
+            <div class="day-head-main"><div class="day-title-line" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span class="day-badge">${esc(dayObj.dayKey)}</span>
+              <strong class="day-date">${esc(fixedItineraryDate(selectedDayKey))}</strong>
+              <span class="tag" style="background:${dayStyle.bg};color:${dayStyle.text};">📍 ${esc(dayRegion.display)}</span>
+              </div>${dayObj.stay && dayObj.stay !== 'X' ? `<div class="day-stay"><span>🏨</span> ${esc(dayObj.stay.replace(/\n/g, ' · '))}</div>` : ''}
+            </div>
+            <div class="day-edit-tools">${selectedDayKey===todayDay()?'<span class="tag today-tag">今天</span>':''}</div>
+          </div>
+
+          ${slotsHtml}
+
+          ${dayObj.extra.length ? `<div class="day-extra-box">✨ 宵夜／備註：\n${esc(dayObj.extra.join('\n'))}</div>` : ''}
+          ${dayObj.cost ? `<div class="day-extra-box" style="color:var(--text-sub);font-weight:600;">${esc(dayObj.cost)}</div>` : ''}
+
+          <button class="add-main-cta" onclick="openAddSheet('早')">＋ 新增 ${esc(dayObj.dayKey)} 行程</button>
+        </section>`;
+    }
+
+    function setTodoFilter(key, val) { todoFilter[key] = val; renderTodo(); }
+    function renderTodo() {
+      const data = cache.todo;
+      if (!data) return;
+      const total = data.items.length, doneCnt = data.items.filter(i => i.done).length;
+      const pct = total ? Math.round((doneCnt / total) * 100) : 0;
+      const daysLeft = Math.max(0, Math.ceil((new Date(tripStart+'T00:00:00') - new Date()) / 86400000));
+
+      document.getElementById('top-panel').innerHTML = `
+        <section class="summary-bar">
+          <div class="metric"><div class="metric-label">距離出發</div><div class="metric-value highlight">${daysLeft}<span class="metric-sub">天</span></div></div>
+          <div class="metric"><div class="metric-label">已完成項目</div><div class="metric-value">${doneCnt} / ${total}<span class="metric-sub">項</span></div></div>
+          <div class="metric"><div class="metric-label">待處理事項</div><div class="metric-value">${total - doneCnt}<span class="metric-sub">項</span></div></div>
+          <div class="metric"><div class="metric-label">整體完成率</div><div class="metric-value">${pct}%</div><div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div></div>
+        </section>`;
+
+      const sections = [];
+      data.items.forEach(i => { if (!sections.includes(i.section)) sections.push(i.section); });
+      let fHtml = '<div class="filter-row"><button class="chip ' + (todoFilter.section === 'ALL' ? 'active' : '') + '" onclick="setTodoFilter(\'section\',\'ALL\')">全部分類</button>';
+      sections.forEach(s => { fHtml += `<button class="chip ${todoFilter.section === s ? 'active' : ''}" onclick="setTodoFilter('section','${escAttr(s)}')">${esc(s)}</button>`; });
+      fHtml += `<button class="chip chip-checked ${todoFilter.onlyPending ? 'active' : ''}" onclick="setTodoFilter('onlyPending',${!todoFilter.onlyPending})">${todoFilter.onlyPending ? '✓ 只看未完成' : '只看未完成'}</button></div>`;
+      fHtml += '<div class="filter-row">' + ['ALL', '高', '中', '低'].map(p => {
+        const label = p === 'ALL' ? '全部優先度' : (p === '高' ? '🔴 高優先' : (p === '中' ? '🟡 中優先' : '🟢 低優先'));
+        return `<button class="chip chip-cat ${todoFilter.priority === p ? 'active' : ''}" onclick="setTodoFilter('priority','${p}')">${label}</button>`;
+      }).join('') + '</div>';
+      document.getElementById('filters').innerHTML = `<div class="v7-tools"><button class="upload-cta" onclick="editTodo()">＋ 新增待辦</button><button class="chip ${todoFilter.mine?'active':''}" onclick="setTodoFilter('mine',${!todoFilter.mine})">只看我的待辦</button></div>`+fHtml;
+
+      const filtered = data.items.map((item, idx) => ({ ...item, idx })).filter(i =>
+        (todoFilter.section === 'ALL' || i.section === todoFilter.section) &&
+        (todoFilter.priority === 'ALL' || i.priority.includes(todoFilter.priority)) &&
+        (!todoFilter.onlyPending || !i.done) && (!todoFilter.mine||i.ownerId===V7.memberId())
+      );
+      if (!filtered.length) { document.getElementById('app').innerHTML = '<div class="state-box">這個條件下沒有待辦事項 🎉</div>'; return; }
+
+      const grouped = {};
+      filtered.forEach(i => { if (!grouped[i.section]) grouped[i.section] = []; grouped[i.section].push(i); });
+      let html = '';
+      for (const [sec, list] of Object.entries(grouped)) {
+        html += `<div class="region-section"><div class="region-header"><h2 class="region-title"><span class="region-dot"></span>${esc(sec)}</h2><span class="region-count">已完成 ${list.filter(i => i.done).length} / ${list.length}</span></div><div class="todo-list">`;
+        list.forEach(item => {
+          const priColor = item.priority.includes('高') ? 'background:#fee2e2;color:#dc2626;' : (item.priority.includes('中') ? 'background:#fef3c7;color:#b45309;' : 'background:#d1fae5;color:#047857;');
+          html += `
+            <article class="todo-card ${item.done ? 'done' : ''}">
+              <button class="todo-check ${item.done ? 'checked' : ''}" aria-label="切換完成狀態" aria-pressed="${item.done}" onclick="onToggleTodo(${item.idx})">${item.done ? '✓' : ''}</button>
+              <div class="todo-body">
+                <div class="tags">${item.priority ? `<span class="tag" style="${priColor}">${esc(item.priority)}</span>` : ''}${item.owner ? `<span class="tag">👤 ${esc(item.owner)}</span>` : ''}${item.due ? `<span class="tag">📅 ${esc(item.due)}</span>` : ''}${item.budget ? `<span class="tag">💵 ${esc(item.budget)}</span>` : ''}</div>
+                <h3 class="todo-title">${esc(item.title)}</h3>${isOverdue(item)?'<span class="tag overdue">已逾期</span>':''}
+                ${item.note ? `<div class="meta-list"><div class="meta-item"><span class="meta-icon">📝</span><span>${esc(item.note)}</span></div></div>` : ''}
+                ${item.linkUrl ? `<a class="todo-link" href="${esc(item.linkUrl)}" target="_blank" rel="noopener">🔗 ${esc(item.linkText || '開啟連結')}</a>` : ''}
+              </div>
+              <button type="button" class="record-edit-btn edit-icon-button" title="編輯待辦" onclick="editTodo('${item.id}')" aria-label="編輯 ${esc(item.title)}">${EDIT_PENCIL_ICON}</button>
+            </article>`;
+        });
+        html += '</div></div>';
+      }
+      document.getElementById('app').innerHTML = html;
+    }
+
+    function setExpFilter(key, val) { expFilter[key] = val; renderExpenses(); }
+    function renderExpenses() {
+      const data = cache.expenses;
+      if (!data) return;
+      const totalTwd = data.items.reduce((s, i) => s + i.twd, 0);
+      const previousDetails = document.getElementById('expense-members');
+      const refocusSummary = previousDetails?.querySelector('summary') === document.activeElement;
+      const memberRows = MEMBERS.map(m => {
+        const st = data.memberStats[m] || { spent: 0, settle: 0 };
+        const sr = st.settle;
+        const bc = sr > 0 ? 'settle-pos' : (sr < 0 ? 'settle-neg' : 'settle-zero');
+        const bt = sr > 0 ? `應收 +${money(sr)}` : (sr < 0 ? `應付 ${money(sr)}` : '已結清');
+        return `<li>
+          <span class="member-name">${MEMBER_AVATARS[m]?`<img src="${esc(MEMBER_AVATARS[m])}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`:''}${esc(m)}</span>
+          <div class="expense-member-amounts"><strong>NT$ ${money(st.spent)}</strong><span class="settle-badge ${bc}">${bt}</span></div>
+        </li>`;
+      }).join('');
+      const topHtml = `<section class="money-summary expense-summary" aria-labelledby="expense-total-label">
+        <div class="money-summary-primary">
+          <h2 id="expense-total-label">實付總額</h2>
+          <p><span class="money-summary-unit">NT$</span> <strong>${money(totalTwd)}</strong></p>
+        </div>
+        <div class="money-summary-breakdown">
+          <table aria-labelledby="expense-total-label"><tbody>
+            <tr><th scope="row">已記帳筆數</th><td>${data.items.length} 筆</td></tr>
+            <tr><th scope="row">每人平均</th><td>NT$ ${money(totalTwd / 4)}</td></tr>
+          </tbody></table>
+          <details class="expense-members" id="expense-members"${previousDetails?.open ? ' open' : ''}>
+            <summary>個人已花費</summary><ul role="list">${memberRows}</ul>
+          </details>
+        </div>
+      </section>`;
+      document.getElementById('top-panel').innerHTML = topHtml + `<div class="v7-tools"><button class="upload-cta" onclick="editExpense()">＋ 快速記帳</button><button class="mini-btn" onclick="showSettlement()">分帳結算 ›</button></div>`;
+      if (refocusSummary) document.querySelector('#expense-members > summary').focus({preventScroll: true});
+
+      const types = [];
+      data.items.forEach(i => { if (i.type && !types.includes(i.type)) types.push(i.type); });
+      let fHtml = '<div class="filter-row"><button class="chip ' + (expFilter.payer === 'ALL' ? 'active' : '') + '" onclick="setExpFilter(\'payer\',\'ALL\')">全部付款人</button>';
+      MEMBERS.forEach(m => { fHtml += `<button class="chip ${expFilter.payer === m ? 'active' : ''}" onclick="setExpFilter('payer','${escAttr(m)}')">${esc(m)} 付款</button>`; });
+      fHtml += '</div>';
+      if (types.length > 1) {
+        fHtml += '<div class="filter-row"><button class="chip chip-cat ' + (expFilter.type === 'ALL' ? 'active' : '') + '" onclick="setExpFilter(\'type\',\'ALL\')">全部類型</button>';
+        types.forEach(t => {
+          const st = getCatStyle(t);
+          fHtml += `<button class="chip chip-cat ${expFilter.type === t ? 'active' : ''}" style="--chip-bg:${st.bg};--chip-text:${st.text};--chip-active-bg:${st.activeBg};" onclick="setExpFilter('type','${escAttr(t)}')">${esc(t)}</button>`;
+        });
+        fHtml += '</div>';
+      }
+      document.getElementById('filters').innerHTML = fHtml;
+
+      const filtered = data.items.filter(i => (expFilter.payer === 'ALL' || i.payer === expFilter.payer) && (expFilter.type === 'ALL' || i.type === expFilter.type));
+      document.getElementById('app').innerHTML = '<div class="exp-list">' + filtered.map(i => {
+        const st = getCatStyle(i.type);
+        return `
+          <article class="exp-card">
+            <div class="exp-left">
+              <div class="tags"><span class="tag" style="background:${st.bg};color:${st.text};">${esc(i.type)}</span>${i.date ? `<span class="tag">📅 ${esc(i.date)}</span>` : ''}${i.card ? `<span class="tag">💳 ${esc(i.card)}</span>` : ''}</div>
+              <h3 class="card-title" style="margin-bottom:4px;">${esc(i.title)}</h3>
+              <div class="exp-meta">付款：<strong>${esc(i.payer || '—')}</strong> · 分攤：${esc(i.split || '—')}</div>
+            </div>
+            <div class="exp-money"><div class="price-main">NT$ ${money(i.twd)}</div>${i.cad > 0 ? `<div class="price-sub">$${i.cad.toLocaleString()} CAD</div>` : ''}</div><div class="exp-actions"><button class="expense-attach-btn ${i.attachments?.length?'has-files':''}" onclick="manageFiles('expenses','${i.id}')" aria-label="${esc(i.title)} 的附件">${ATTACH_ICON} ${i.attachments?.length?'圖片 '+i.attachments.length:'附圖'}</button><button type="button" class="record-edit-btn edit-icon-button" title="編輯消費" onclick="editExpense('${i.id}')" aria-label="編輯 ${esc(i.title)}">${EDIT_PENCIL_ICON}</button></div>
+          </article>`;
+      }).join('') + '</div>';
+    }
+
+    function shortRegionName(full) {
+      let s = String(full || '');
+      const ci = s.indexOf('：'); if (ci !== -1) s = s.slice(ci + 1);
+      const pi = s.indexOf('｜'); if (pi !== -1) s = s.slice(0, pi);
+      return s.trim() || full;
+    }
+
+    function getLinkLabel(url, tabKey) {
+      const u = String(url || '').toLowerCase();
+      if (u.includes('booking.com')) return 'Booking.com';
+      if (u.includes('agoda.com')) return 'Agoda';
+      if (u.includes('airbnb.')) return 'Airbnb';
+      if (u.includes('expedia.') || u.includes('hotels.com')) return '訂房網';
+      if (u.includes('klook.com')) return 'Klook';
+      if (u.includes('kkday.com')) return 'KKday';
+      if (u.includes('google.com/maps') || u.includes('maps.app.goo.gl')) return 'Google 地圖';
+      return tabKey === 'hotel' ? '前往訂房／官網' : '開啟連結';
+    }
+
+    function setTripFilter(key, val) { tripFilter[key] = val; renderTripTab(); }
+    function getFilteredTripItems() {
+      const data = cache[currentTab];
+      if (!data) return [];
+      return data.items.map((item, idx) => ({ ...item, idx })).filter(item =>
+        (tripFilter.region === 'ALL' || item.regionShort === tripFilter.region) &&
+        (tripFilter.category === 'ALL' || item.category === tripFilter.category) &&
+        (!tripFilter.onlyChecked || item.checked)
+      );
+    }
+
+    function buildPriceHtml(item) {
+      if (item.cad > 0) return `<span class="price-main">$${item.cad.toLocaleString()} CAD</span><span class="price-sub">約 NT$ ${Math.round(item.twd).toLocaleString()}</span>`;
+      if (item.twd > 0) return `<span class="price-main">NT$ ${Math.round(item.twd).toLocaleString()}</span><span class="price-sub">台幣報價</span>`;
+      return '<span class="price-free">免費體驗</span>';
+    }
+
+    function buildMetaHtml(item) {
+      const m = [];
+      if (item.time) m.push(`<div class="meta-item"><span class="meta-icon">🕒</span><span>${esc(item.time)}</span></div>`);
+      if (item.address) m.push(`<div class="meta-item"><span class="meta-icon">📍</span><span>${esc(item.address)}</span></div>`);
+      if (item.feature) m.push(`<div class="meta-item"><span class="meta-icon">✨</span><span>${esc(item.feature)}</span></div>`);
+      if (item.note) m.push(`<div class="meta-item"><span class="meta-icon">📝</span><span>${esc(item.note)}</span></div>`);
+      return m.length ? `<div class="meta-list">${m.join('')}</div>` : '';
+    }
+
+    function renderTripTab() {
+      const data = cache[currentTab];
+      if (!data) return;
+      const filtered = getFilteredTripItems();
+      const selected = filtered.filter(i => i.checked);
+      const totalTwd = selected.reduce((s, i) => s + i.twd, 0);
+      const unit = TAB_CONFIG[currentTab].unit || '項';
+      const amountCell = value => `<small>NT$</small> <span>${money(value).replace(/,/g, ',<wbr>')}</span>`;
+      document.getElementById('top-panel').innerHTML = `
+        <table class="planning-summary" aria-label="${esc(TAB_CONFIG[currentTab].label)}規劃統計">
+          <colgroup><col><col><col></colgroup>
+          <thead><tr><th scope="col">已選</th><th scope="col">總金額</th><th scope="col">平均每人</th></tr></thead>
+          <tbody><tr>
+            <td>${selected.length} <small>${esc(unit)}</small></td>
+            <td>${amountCell(totalTwd)}</td>
+            <td>${amountCell(totalTwd / 4)}</td>
+          </tr></tbody>
+        </table>`;
+
+      const regions = [], categories = [];
+      data.items.forEach(i => {
+        if (!regions.includes(i.regionShort)) regions.push(i.regionShort);
+        if ((tripFilter.region === 'ALL' || i.regionShort === tripFilter.region) && i.category && !categories.includes(i.category)) categories.push(i.category);
+      });
+      if (tripFilter.category !== 'ALL' && !categories.includes(tripFilter.category)) tripFilter.category = 'ALL';
+
+      let fHtml = '<div class="filter-row"><button class="chip ' + (tripFilter.region === 'ALL' ? 'active' : '') + '" onclick="setTripFilter(\'region\',\'ALL\')">全部地區</button>';
+      regions.forEach(r => { fHtml += `<button class="chip ${tripFilter.region === r ? 'active' : ''}" onclick="setTripFilter('region','${escAttr(r)}')">${esc(r)}</button>`; });
+      fHtml += `<button class="chip chip-checked ${tripFilter.onlyChecked ? 'active' : ''}" onclick="setTripFilter('onlyChecked',${!tripFilter.onlyChecked})">${tripFilter.onlyChecked ? '✓ 只看已選' : '只看已選'}</button></div>`;
+      if (categories.length > 1) {
+        fHtml += '<div class="filter-row"><button class="chip chip-cat ' + (tripFilter.category === 'ALL' ? 'active' : '') + '" onclick="setTripFilter(\'category\',\'ALL\')">全部類別</button>';
+        categories.forEach(c => {
+          const st = getCatStyle(c);
+          fHtml += `<button class="chip chip-cat ${tripFilter.category === c ? 'active' : ''}" style="--chip-bg:${st.bg};--chip-text:${st.text};--chip-active-bg:${st.activeBg};" onclick="setTripFilter('category','${escAttr(c)}')">${esc(c)}</button>`;
+        });
+        fHtml += '</div>';
+      }
+      document.getElementById('filters').innerHTML = `<div class="v7-tools"><button class="upload-cta" onclick="editTrip('${currentTab}')">＋ 新增${TAB_CONFIG[currentTab].label}</button></div>`+fHtml;
+
+      if (!filtered.length) { document.getElementById('app').innerHTML = '<div class="state-box">這個篩選條件下目前沒有項目</div>'; return; }
+
+      const grouped = {};
+      filtered.forEach(i => { if (!grouped[i.region]) grouped[i.region] = []; grouped[i.region].push(i); });
+      let html = '';
+      for (const [region, list] of Object.entries(grouped)) {
+        html += `<div class="region-section"><div class="region-header"><h2 class="region-title"><span class="region-dot"></span>${esc(shortRegionName(region))}</h2><span class="region-count">已選 ${list.filter(i => i.checked).length} / ${list.length}</span></div><div class="card-grid">`;
+        list.forEach(item => {
+          const hasImg = item.images.length > 0;
+          const catSt = item.category ? getCatStyle(item.category) : null;
+          html += `
+            <article class="card trip-list-card ${item.checked ? 'is-checked' : 'is-unchecked'} ${hasImg ? 'has-gallery' : ''}">
+              <div class="trip-list-main" role="button" tabindex="0" onclick="openTripLightbox(${item.idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openTripLightbox(${item.idx})}">
+                ${hasImg ? `<div class="thumb-wrap"><img class="thumb" src="${esc(item.images[0])}" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none';this.parentElement.classList.add('thumb-missing')">${item.images.length > 1 ? `<span class="thumb-badge">${item.images.length} 張</span>` : ''}</div>` : `<div class="thumb-wrap thumb-missing"><span>${currentTab==='food'?'🍽️':currentTab==='hotel'?'🏠':'✧'}</span></div>`}
+                <div class="card-content">
+                  <div class="tags">${item.category ? `<span class="tag" style="background:${catSt.bg};color:${catSt.text};">${esc(item.category)}</span>` : ''}${item.nights ? `<span class="tag tag-night">${esc(item.nights)} 晚</span>` : ''}</div>
+                  <h3 class="card-title">${esc(item.name)}</h3>
+                  <div class="trip-preview-meta">${esc(item.time || item.address || item.feature || '')}</div>${scheduledDays(item.id)?`<div class="scheduled-label">${esc(scheduledDays(item.id))}</div>`:''}
+                  <div class="trip-card-bottom"><div class="trip-inline-price">${buildPriceHtml(item)}</div>${voteSummary(item.id)}</div>
+                </div>
+              </div>
+              <div class="trip-list-actions"><button class="select-btn ${item.checked ? 'checked' : ''}" aria-pressed="${item.checked}" onclick="onToggleTrip(${item.idx})">${item.checked ? '✓ 已加入' : '+ 加入'}</button></div>
+            </article>`;
+        });
+        html += '</div></div>';
+      }
+      document.getElementById('app').innerHTML = html;
+    }
+
+    function setWFilter(key, val) { wFilter[key] = val; renderWardrobe(); }
+    function renderWardrobe() {
+      const items = cache.wardrobe || [];
+      document.getElementById('top-panel').replaceChildren();
+      const cats = [];
+      items.forEach(i => { if (i.category && !cats.includes(i.category)) cats.push(i.category); });
+
+      let fHtml = `<div class="filter-row"><button class="chip ${wFilter.owner === 'ALL' ? 'active' : ''}" onclick="setWFilter('owner','ALL')">全部衣服 (${items.length})</button>`;
+      MEMBERS.forEach(m => { fHtml += `<button class="chip ${wFilter.owner === m ? 'active' : ''}" onclick="setWFilter('owner','${escAttr(m)}')">${esc(m)} 帶的 (${items.filter(i => i.owner === m).length})</button>`; });
+      fHtml += `<button class="chip chip-checked ${wFilter.onlyBorrowed ? 'active' : ''}" onclick="setWFilter('onlyBorrowed',${!wFilter.onlyBorrowed})">🤝 ${esc(currentUser)}有借穿</button></div>`;
+      if (cats.length > 1) {
+        fHtml += '<div class="filter-row"><button class="chip chip-cat ' + (wFilter.cat === 'ALL' ? 'active' : '') + '" onclick="setWFilter(\'cat\',\'ALL\')">全部類別</button>';
+        cats.forEach(c => {
+          const st = getCatStyle(c);
+          fHtml += `<button class="chip chip-cat ${wFilter.cat === c ? 'active' : ''}" style="--chip-bg:${st.bg};--chip-text:${st.text};--chip-active-bg:${st.activeBg};" onclick="setWFilter('cat','${escAttr(c)}')">${esc(c)}</button>`;
+        });
+        fHtml += '</div>';
+      }
+      document.getElementById('filters').innerHTML = fHtml;
+
+      const list = items.filter(item => (wFilter.owner === 'ALL' || item.owner === wFilter.owner) && (wFilter.cat === 'ALL' || item.category === wFilter.cat) && (!wFilter.onlyBorrowed || (item.borrowers || []).includes(currentUser)));
+      if (!list.length) { document.getElementById('app').innerHTML = '<div class="state-box">目前還沒有衣物，點上方「＋ 上傳我的衣服」來分享第一件吧！</div>'; return; }
+
+      document.getElementById('app').innerHTML = '<div class="wardrobe-grid">' + list.map(item => {
+        const catSt = getCatStyle(item.category);
+        const isOwner = item.owner === currentUser;
+        const isBorrowed = (item.borrowers || []).includes(currentUser);
+        const hasImg = item.image && /^data:image\/(?:svg\+xml|png|jpeg|webp);base64,/.test(item.image);
+        const borrowersHtml = (item.borrowers && item.borrowers.length) ? `<span>一起穿：</span>` + item.borrowers.map(b => `<span class="borrower-tag">${esc(b)}</span>`).join('') : `<span>目前還沒人登記一起穿</span>`;
+        const footerHtml = isOwner
+          ? `<span class="w-mine-tag">👑 ${esc(currentUser)} 帶的</span><button class="del-btn" onclick="onDeleteClothing('${escAttr(item.id)}')">刪除</button>`
+          : `<button class="select-btn full ${isBorrowed ? 'checked' : ''}" onclick="onToggleWear('${escAttr(item.id)}')">${isBorrowed ? '✓ 我也要穿（已登記）' : '🤝 我要一起穿'}</button>`;
+        return `
+          <article class="w-card">
+            <div class="w-photo-box" ${hasImg ? `onclick="openWardrobeLightbox('${escAttr(item.id)}')"` : ''}>
+              ${hasImg ? `<img class="w-photo" src="${esc(item.image)}" loading="lazy" referrerpolicy="no-referrer">` : `<div class="w-photo-empty">🧥</div>`}
+              <span class="w-owner-badge">${esc(item.owner)} 帶的</span>
+            </div>
+            <div class="w-body">
+              <div>
+                <div class="tags"><span class="tag" style="background:${catSt.bg};color:${catSt.text};">${esc(item.category)}</span>${item.createdAt ? `<span class="tag">${esc(item.createdAt)}</span>` : ''}</div>
+                <h3 class="card-title">${esc(item.name)}</h3>
+                ${item.note ? `<div class="meta-list"><div class="meta-item"><span class="meta-icon">📝</span><span>${esc(item.note)}</span></div></div>` : ''}
+              </div>
+              <div><div class="w-borrowers">${borrowersHtml}</div>${isOwner?`<button type="button" class="record-edit-btn edit-icon-button" aria-label="編輯衣物" title="編輯衣物" onclick="editWardrobe('${item.id}')">${EDIT_PENCIL_ICON}</button>`:''}${item.fileId?`<button class="mini-btn" onclick="V7.previewFile('${item.fileId}','衣物照片')">查看圖片</button>`:''}<div class="w-footer">${footerHtml}</div></div>
+            </div>
+          </article>`;
+      }).join('') + '</div>';
+    }
+
+    function showToast(msg) { const t = document.getElementById('toast'); const message=String(msg);const kind=/失敗|錯誤|無法|未儲存|請重新/.test(message)?'error':/正在|同步保存中|刪除中|處理中|上傳中|匯入中/.test(message)?'busy':/✓|成功|已保存|已更新|已同步|已儲存|已刪除|已移除/.test(message)?'success':'info';
+      const paths={error:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3h.01"/>',busy:'<path d="M21 12a9 9 0 1 1-9-9"/>',success:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/>'};
+      t.dataset.kind=kind;t.innerHTML='<span class="toast-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+paths[kind]+'</svg></span><span class="toast-message"></span>';t.querySelector('.toast-message').textContent=message.replace(/^✓\s*/, '');t.classList.add('show');clearTimeout(window._toastTimer);window._toastTimer=setTimeout(()=>t.classList.remove('show'),kind==='error'?4000:2200); }
+    function showError(err) { document.getElementById('app').innerHTML = `<div class="state-box error">⚠️ ${esc(err.message || err)}</div>`; }
+    function esc(str) { return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m])); }
+    function escAttr(str) { return esc(String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')); }
+
+    const DRAG_GRIP = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="5" r="1.7"/><circle cx="15" cy="5" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="19" r="1.7"/><circle cx="15" cy="19" r="1.7"/></svg>';
+    let planDrag = null, dragSaving = false, planWriteCount = 0, dragClickBlock = 0;
+    function guardPlanWrite(){if(dragSaving){showToast('行程正在同步，請稍後再操作');return false;}return true;}
+    function clearPlanDrop(){document.querySelectorAll('.drop-before,.drop-after,.drop-empty').forEach(el=>el.classList.remove('drop-before','drop-after','drop-empty'));}
+    function planDragTarget(d){
+      clearPlanDrop();
+      const el=document.elementFromPoint(d.x,d.y),block=el?.closest('.slot-block[data-slot]');
+      if(!block){d.target=null;return;}
+      const slot=block.dataset.slot, cards=[...block.querySelectorAll('.it-card[data-plan-index]')].filter(c=>c!==d.card);
+      const next=cards.find(c=>d.y<c.getBoundingClientRect().top+c.getBoundingClientRect().height/2);
+      d.target={slot,before:next?Number(next.dataset.planIndex):null};
+      if(next)next.classList.add('drop-before');else if(cards.length)cards[cards.length-1].classList.add('drop-after');else block.querySelector('.slot-drop-list').classList.add('drop-empty');
+    }
+    function planDragFrame(){const d=planDrag;if(!d?.started)return;
+      const top=(document.querySelector('.topbar')?.getBoundingClientRect().bottom||0)+12;
+      const bottom=(document.querySelector('.bottom-nav')?.getBoundingClientRect().top||innerHeight)-12;
+      let speed=0;if(d.y<top+46)speed=-Math.min(15,(top+46-d.y)*.3);else if(d.y>bottom-46)speed=Math.min(15,(d.y-bottom+46)*.3);
+      if(speed){window.scrollBy(0,speed);planDragTarget(d);}d.raf=requestAnimationFrame(planDragFrame);
+    }
+    function planDragDown(e){ if(V7.readOnly)return;const handle=e.target.closest('.drag-handle');if(!handle||e.button!==0||planDrag||currentTab!=='itinerary')return;
+      if(dragSaving||planWriteCount){e.preventDefault();showToast('行程正在同步，請稍後再拖曳');return;}
+      const card=handle.closest('.it-card'),rect=card.getBoundingClientRect();
+      planDrag={handle,card,idx:Number(card.dataset.planIndex),day:selectedDayKey,id:e.pointerId,startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY,rect,started:false,target:null,raf:0};
+      handle.setPointerCapture(e.pointerId);
+    }
+    function planDragMove(e){const d=planDrag;if(!d||e.pointerId!==d.id)return;d.x=e.clientX;d.y=e.clientY;
+      if(!d.started){if(Math.hypot(d.x-d.startX,d.y-d.startY)<6)return;d.started=true;d.ghost=d.card.cloneNode(true);d.ghost.classList.add('drag-ghost');d.ghost.setAttribute('aria-hidden','true');d.ghost.inert=true;d.ghost.style.width=d.rect.width+'px';document.body.append(d.ghost);d.card.classList.add('drag-source');document.body.classList.add('dragging-plan');d.raf=requestAnimationFrame(planDragFrame);}
+      e.preventDefault();d.ghost.style.left=Math.max(8,Math.min(innerWidth-d.rect.width-8,d.rect.left+d.x-d.startX))+'px';d.ghost.style.top=(d.rect.top+d.y-d.startY)+'px';planDragTarget(d);
+    }
+    function finishPlanDrag(e,cancel=false){const d=planDrag;if(!d||(e&&e.pointerId!==d.id))return;planDrag=null;try{if(d.handle.hasPointerCapture(d.id))d.handle.releasePointerCapture(d.id);}catch(_){}
+      cancelAnimationFrame(d.raf);clearPlanDrop();d.ghost?.remove();d.card.classList.remove('drag-source');document.body.classList.remove('dragging-plan');
+      if(!d.started)return;dragClickBlock=Date.now()+350;if(!cancel&&d.target&&d.day===selectedDayKey&&currentTab==='itinerary')applyPlanDrop(d);
+    }
+    function onDragHandleClick(e,day,idx){e.stopPropagation();if(Date.now()<dragClickBlock)return;openEditSheet(day,idx);}
+
+    document.addEventListener('pointerdown',planDragDown);document.addEventListener('pointermove',planDragMove,{passive:false});document.addEventListener('pointerup',e=>finishPlanDrag(e));document.addEventListener('pointercancel',e=>finishPlanDrag(e,true));document.addEventListener('lostpointercapture',e=>finishPlanDrag(e,true));window.addEventListener('blur',()=>finishPlanDrag(null,true));
+
+
+    const EDIT_PENCIL_ICON='<svg class="ui-icon edit-pencil-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m4 16 13-13a2.83 2.83 0 0 1 4 4L8 20l-5 1z"/><path d="m14.5 5.5 4 4"/></svg>';
+    const ATTACH_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.4 11.6-8.9 8.9a6 6 0 0 1-8.5-8.5l9.4-9.4a4 4 0 0 1 5.7 5.7l-9.4 9.4a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>';
