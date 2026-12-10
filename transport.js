@@ -6,7 +6,7 @@ const CATransport = {
   async request(action, body, session, countResponse) {
     const endpoint = CA_CONFIG.endpoint;
     if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(endpoint || '')) {
-      throw apiError('CONFIG', '尚未設定獨立 V7 測試 API');
+      throw apiError('CONFIG', '請先在 config.js 設定新的 V7 網路應用程式網址');
     }
 
     const controller = new AbortController();
@@ -27,13 +27,13 @@ const CATransport = {
       try {
         envelope = JSON.parse(raw);
       } catch {
-        throw apiError('TRANSPORT', 'GAS 回傳非 JSON；請檢查測試部署與跨來源限制。');
+        throw apiError('TRANSPORT', 'Apps Script 回應格式錯誤。請檢查 V7 部署設定。');
       }
       if (!envelope.ok) throw apiError(envelope.code || 'API_ERROR', envelope.message || '請求失敗');
       return envelope.data;
     } catch (error) {
       if (error.code) throw error;
-      throw apiError('TRANSPORT', '無法連線至測試 API（請確認部署、網路與 CORS）');
+      throw apiError('TRANSPORT', '無法連線至 V7。請確認網路與部署設定。');
     } finally {
       clearTimeout(timeout);
     }

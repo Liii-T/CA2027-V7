@@ -1,6 +1,43 @@
-/* Only static shell assets; never cache authenticated HTTP responses. */
-const CACHE='ca2027-v76-shell-20261210-n';
-const FILES=['./','./index.html','./config.js','./api.js','./transport.js','./model.js','./travel.js','./app.js','./v7.js','./design-system.css','./v7.css','./manifest.json','./assets/apple-touch-icon.png','./assets/icon-192.png','./assets/icon-512.png'];
-self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()))});
-self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('ca2027-v76-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
-self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;const u=new URL(e.request.url);if(u.origin!==self.location.origin)return;const scoped=FILES.map(p=>new URL(p,self.registration.scope).href);if(e.request.mode==='navigate'&&u.pathname.startsWith(new URL(self.registration.scope).pathname)){e.respondWith(caches.open(CACHE).then(c=>c.match('./index.html')).then(r=>r||fetch(e.request)));return}if(!scoped.includes(u.href))return;e.respondWith(caches.open(CACHE).then(c=>c.match(e.request)).then(r=>r||fetch(e.request)))});
+/* Cache the public shell for this Pages path only. Authenticated calls are POSTs. */
+const scope = self.registration.scope;
+const prefix = 'ca2027-v7-shell:' + encodeURIComponent(scope) + ':';
+const cacheName = prefix + 'shared-read-1';
+const assets = ['./','./index.html','./config.js','./api.js','./shared-read.js','./transport.js','./model.js','./travel.js','./app.js','./v7.js','./design-system.css','./v7.css','./manifest.json','./assets/apple-touch-icon.png','./assets/icon-192.png','./assets/icon-512.png'];
+const urls = new Set(assets.map(path => new URL(path, scope).href));
+const shell = new URL('index.html', scope).href;
+const config = new URL('config.js', scope).href;
+
+self.addEventListener('install', event => event.waitUntil((async () => {
+  const cache = await caches.open(cacheName);
+  await cache.addAll(assets);
+  await self.skipWaiting();
+})()));
+
+self.addEventListener('activate', event => event.waitUntil((async () => {
+  for (const key of await caches.keys()) {
+    if (key.startsWith(prefix) && key !== cacheName) await caches.delete(key);
+  }
+  await self.clients.claim();
+})()));
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  // Other HTML documents, including connection-check.html, have their own contents.
+  if (request.mode === 'navigate') {
+    if (url.origin + url.pathname !== scope && url.origin + url.pathname !== shell) return;
+    event.respondWith(caches.open(cacheName).then(async cache => (await cache.match(shell)) || fetch(request)));
+    return;
+  }
+  if (!urls.has(url.href)) return;
+  event.respondWith(caches.open(cacheName).then(async cache => {
+    if (url.href === config) {
+      try {
+        const reply = await fetch(request, {cache:'no-store'});
+        if (reply.ok) { await cache.put(config, reply.clone()); return reply; }
+      } catch {}
+    }
+    return (await cache.match(request)) || fetch(request);
+  }));
+});

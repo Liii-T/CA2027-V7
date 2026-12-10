@@ -479,3 +479,14 @@ body[data-readonly=true] .it-chevron .edit-pencil-icon{display:none}
     border-color:var(--ink);background:var(--ink);
   }
 }
+body[data-shared-read] .bottom-inner { grid-template-columns: repeat(2,minmax(0,1fr)); }
+body[data-shared-read] .bottom-inner::before { width: 50%; }
+body[data-shared-read] .bottom-inner [hidden] { display: none; }
+body[data-shared-read] .shared-plan, body[data-shared-read] .shared-plan .it-card-content { cursor: default; }
+body[data-shared-read] .shared-plan .it-card-content { min-width: 0; overflow-wrap: anywhere; }
+.shared-row-detail { grid-area: actions; min-width: 0; }
+.shared-row-detail summary { cursor: pointer; padding: 10px 0; font-size: 13px; font-weight: 600; color: var(--text-sub); }
+body[data-shared-read] .main:not([data-card-layout=grid]):not([data-card-layout=mixed]) .exp-card {
+  grid-template-columns: minmax(0,1fr) auto;
+  grid-template-areas: "info amount" "actions actions";
+}
