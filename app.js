@@ -428,7 +428,8 @@
         const cardsHtml = slotItems.length
           ? slotItems.map(it => `
               <div class="it-card ${it.state==='cancelled'?'plan-cancelled':it.state==='done'?'plan-completed':it.id===focusId?'plan-current':''}" data-plan-index="${it.idx}" data-plan-id="${esc(it.id)}">
-                <div class="plan-card-tools">${cardMenuButton('plans',it.id,it.title)}
+                <div class="plan-card-menu">${cardMenuButton('plans',it.id,it.title)}</div>
+                <div class="plan-card-tools">
                   <button class="drag-handle" aria-label="拖曳排序 ${esc(it.title)}；點擊可編輯" onclick="onDragHandleClick(event,'${selectedDayKey}',${it.idx})">${DRAG_GRIP}</button>
                 </div>
                 ${renderPlanThumbnail(it)}

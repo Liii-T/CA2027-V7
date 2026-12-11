@@ -121,7 +121,7 @@ const CardActions = (() => {
     const top = viewport?.offsetTop || 0;
     const width = viewport?.width || innerWidth;
     const height = viewport?.height || innerHeight;
-    const preferredLeft = kind === 'plans' ? rect.left : rect.right-bounds.width;
+    const preferredLeft = rect.right-bounds.width;
     popup.style.left = Math.max(left+8,Math.min(preferredLeft,left+width-bounds.width-8)) + 'px';
     popup.style.top = Math.max(top+8,Math.min(rect.bottom+6,top+height-bounds.height-8)) + 'px';
     popup.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
