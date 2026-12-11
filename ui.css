@@ -25,18 +25,11 @@ body .form-head h2, body .v7-gate h1 { font-size: 16px; letter-spacing: -.02em; 
 .v7-clock strong { grid-column: 2; grid-row: 1 / 3; font-size: 20px; font-weight: 650; letter-spacing: -.03em; }
 .v7-clock-icon { display: none; }
 .it-card-body { flex: 1; min-width: 0; padding: 6px 10px 8px 0; }
+.plan-card-tools { display: flex; flex-direction: column; align-items: stretch; flex: 0 0 40px; width: 40px; padding-block: 2px; }
+.it-card .plan-card-tools > .record-menu-button { width: 40px; height: 40px; }
+.it-card .plan-card-tools > .drag-handle { width: 40px; flex: 1; min-height: 44px; border-radius: 0 0 0 12px; }
 .plan-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .plan-card-head .plan-time { margin: 0; }
-.plan-card-actions { display: flex; align-items: center; flex: none; margin-left: auto; }
-.plan-icon-button {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 36px; height: 36px; border: 0; border-radius: 9px;
-  padding: 8px; color: var(--text-sub); background: transparent;
-}
-.plan-icon-button[aria-pressed=true] { background: var(--emerald-soft); color: var(--emerald); }
-.plan-icon-button .ui-icon { width: 18px; height: 18px; }
-.plan-complete-btn .ui-icon { width: 20px; height: 20px; }
-.plan-card-actions .plan-cancel-btn:hover { color: var(--danger); background: var(--danger-soft); }
 .it-card-body > .it-card-content { width: 100%; padding: 2px 0 6px; min-height: 44px; }
 .it-card-body .plan-quick { display: grid; grid-template-columns: minmax(0,1fr) auto; width: auto; padding: 4px 0 0; align-items: end; gap: 6px 12px; }
 .it-card-body .plan-quick .mini-btn { background: transparent; font-size: 11px; min-height: 36px; padding: 6px 8px; white-space: nowrap; }
@@ -44,7 +37,6 @@ body .form-head h2, body .v7-gate h1 { font-size: 16px; letter-spacing: -.02em; 
 .plan-resource-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .plan-resource-actions:empty { display: none; }
 .it-card-body .plan-quick .plan-ticket-btn { background: var(--primary); color: #fff; border: 1px solid var(--primary); }
-.it-card-body .plan-quick .plan-restore-btn { grid-column: 2; justify-self: end; }
 .plan-name-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 6px 8px; }
 .plan-name-row > .v7-field { display: contents; }
 .plan-name-row .field-label { grid-column: 1; grid-row: 1; margin: 0; }
@@ -177,9 +169,6 @@ body:not([data-access=locked]) .gate-scene { display: none; }
   .plan-card-head { align-items: flex-start; }
   .trip-detail-actions { grid-template-columns: 44px minmax(0,1fr); }
   .trip-detail-actions .submit-btn { grid-column: 1 / -1; }
-}
-@media (max-width: 420px) {
-  .it-card:has(.plan-thumb-btn) .plan-card-head { flex-direction: column-reverse; align-items: stretch; gap: 2px; }
 }
 @media (prefers-reduced-motion:reduce) {
   .swipe-content { transition: none; }

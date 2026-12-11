@@ -50,7 +50,7 @@ const V7=(()=>{
  }
  function intervalLabel(){const seconds=syncInterval()/1000;return seconds%60===0?seconds/60+' 分鐘':seconds+' 秒'}
  function interactionActive(){
-  return !!document.querySelector('#v7-editor.open,#v7-detail.open,.modal-backdrop.open:not(#v7-settings),.sheet-backdrop.open,.swipe-card.swiping')
+  return !!document.querySelector('#v7-editor.open,#v7-detail.open,#record-action-menu,.modal-backdrop.open:not(#v7-settings),.sheet-backdrop.open,.swipe-card.swiping')
    || typeof planDrag!=='undefined'&&!!planDrag
    || !!document.activeElement?.matches('input:not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable=true]');
  }
@@ -173,6 +173,7 @@ const V7=(()=>{
   if(!isMember()||busy)return;
   if(!manual){
    if(!canAutoSync()){stopAutoSync();return}
+   if(lastError&&Date.now()-lastSyncAttempt<syncInterval()){scheduleAutoSync(syncInterval()-(Date.now()-lastSyncAttempt));return}
    if(interactionActive()&&!queue.length){scheduleAutoSync(RETRY_SYNC);return}
    if(!queue.length&&Date.now()-Math.max(lastSync,lastSyncAttempt)<syncInterval()){scheduleAutoSync();return}
   }
@@ -182,7 +183,7 @@ const V7=(()=>{
    try{
     // Mutate already reads current Sheet values and validates revisions. Sending a
     // second full sync first only adds latency to every edit.
-    if(!queue.length){
+    if(!queue.length||conflict){
      const d=await CAApi.request('sync',{since:base.seq},session);
      if(localSave)await localSave;
      if(run!==epoch)return;

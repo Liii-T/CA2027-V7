@@ -12,6 +12,9 @@ function memberAvatarHtml(idOrLabel) {
 const RECORD_ACTION_PATHS = {
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   edit: '<path d="m4 16 13-13a2.83 2.83 0 0 1 4 4L8 20l-5 1z"/><path d="m14.5 5.5 4 4"/>',
+  complete: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  cancel: '<path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="m9 11 6 6m0-6-6 6"/>',
+  restore: '<path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/>',
   delete: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6"/>',
   files: '<path d="m21 11-9 9a6 6 0 0 1-8-8l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l8-8"/>',
   offline: '<path d="M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6"/>',
@@ -69,6 +72,14 @@ const CardActions = (() => {
   }
 
   function itemsFor(kind,record) {
+    if (kind === 'plans') return [
+      {action:'edit', label:'編輯', icon:'edit'},
+      {action:'complete', label:record.state === 'done' ? '撤銷完成' : '已完成行程', icon:'complete', disabled:record.state === 'cancelled'},
+      record.state === 'cancelled'
+        ? {action:'restore', label:'恢復行程', icon:'restore'}
+        : {action:'cancel', label:'取消行程', icon:'cancel'},
+      {action:'delete', label:'刪除行程', icon:'delete', danger:true}
+    ];
     const items = [
       {action:'edit', label:'編輯', icon:'edit'},
       {action:'delete', label:'刪除', icon:'delete', danger:true}
@@ -110,7 +121,8 @@ const CardActions = (() => {
     const top = viewport?.offsetTop || 0;
     const width = viewport?.width || innerWidth;
     const height = viewport?.height || innerHeight;
-    popup.style.left = Math.max(left+8,Math.min(rect.right-bounds.width,left+width-bounds.width-8)) + 'px';
+    const preferredLeft = kind === 'plans' ? rect.left : rect.right-bounds.width;
+    popup.style.left = Math.max(left+8,Math.min(preferredLeft,left+width-bounds.width-8)) + 'px';
     popup.style.top = Math.max(top+8,Math.min(rect.bottom+6,top+height-bounds.height-8)) + 'px';
     popup.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
   }
@@ -122,6 +134,13 @@ const CardActions = (() => {
     if (action === 'files') { manageFiles(kind,id); return; }
     if (action === 'offline') { V7.toggleTicket(id); return; }
     if (action === 'bind') { bindTicket(id); return; }
+    if (kind === 'plans') {
+      if (action === 'complete') quickPlanStatus(id);
+      else if (action === 'cancel') cancelPlan(id);
+      else if (action === 'restore') restorePlan(id);
+      else if (action === 'edit') editPlan(id);
+      return;
+    }
     if (action !== 'edit') return;
     if (['exp','food','hotel'].includes(kind)) editTrip(kind,id);
     else if (kind === 'todo') editTodo(id);

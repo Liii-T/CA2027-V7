@@ -428,16 +428,17 @@
         const cardsHtml = slotItems.length
           ? slotItems.map(it => `
               <div class="it-card ${it.state==='cancelled'?'plan-cancelled':it.state==='done'?'plan-completed':it.id===focusId?'plan-current':''}" data-plan-index="${it.idx}" data-plan-id="${esc(it.id)}">
-                <button class="drag-handle" aria-label="拖曳排序 ${esc(it.title)}；點擊可編輯" onclick="onDragHandleClick(event,'${selectedDayKey}',${it.idx})">${DRAG_GRIP}</button>
+                <div class="plan-card-tools">${cardMenuButton('plans',it.id,it.title)}
+                  <button class="drag-handle" aria-label="拖曳排序 ${esc(it.title)}；點擊可編輯" onclick="onDragHandleClick(event,'${selectedDayKey}',${it.idx})">${DRAG_GRIP}</button>
+                </div>
                 ${renderPlanThumbnail(it)}
                 <div class="it-card-body"><div class="plan-card-head">
                   <span class="plan-time">${esc(it.start||'時間未定')}${it.end?'–'+esc(it.end):''} ${it.state==='done'?'<span class="plan-done">✓ 已完成</span>':it.state==='cancelled'?'<span class="plan-cancel-label">已取消</span>':`<span class="plan-active-label plan-auto-current" ${it.id===focusId?'':'hidden'}>目前行程</span>`}</span>
-                  <div class="plan-card-actions">${it.state==='pending'?`<button type="button" class="plan-icon-button plan-cancel-btn" aria-label="取消行程" title="取消行程" onclick="cancelPlan('${it.id}')"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="m9 11 6 6m0-6-6 6"/></svg></button>`:''}${it.state!=='cancelled'?`<button type="button" class="plan-icon-button plan-complete-btn ${it.state==='done'?'done-quick':''}" aria-label="${it.state==='done'?'撤銷完成':'完成行程'}" title="${it.state==='done'?'撤銷完成':'完成行程'}" aria-pressed="${it.state==='done'}" onclick="quickPlanStatus('${it.id}')"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg></button>`:''}<button type="button" class="plan-icon-button" aria-label="編輯 ${esc(it.title)}" title="編輯行程" onclick="openEditSheet('${selectedDayKey}',${it.idx})">${EDIT_PENCIL_ICON}</button></div>
                 </div><button class="it-card-content" title="編輯行程" onclick="openEditSheet('${selectedDayKey}', ${it.idx})"><span class="edit-action-label">編輯行程：</span><span class="it-card-main">
                   <span class="it-card-title" style="display:block">${getSourceIcon(it.source, it.title)}${esc(it.title)}</span>
                   ${it.meta ? `<span class="it-card-meta" style="display:block">${esc(it.meta)}</span>` : ''}${it.state==='cancelled'?`<span class="plan-reason">取消原因：${esc(it.reason)}</span>`:''}
                 </span>
-                </button><div class="plan-quick">${it.editor?`<span class="it-editor-pill">${esc(it.editor)}</span>`:''}<div class="plan-resource-actions">${it.ticketIds.map((t,i)=>`<button class="mini-btn plan-ticket-btn" onclick="V7.previewTicket('${t}')">查看憑證${it.ticketIds.length>1?' '+(i+1):''}</button>`).join('')}${it.address?`<button class="mini-btn plan-nav-btn" onclick="navigateTo('${escAttr(it.address)}')">導航</button>`:''}</div>${it.state==='cancelled'?`<button class="mini-btn plan-restore-btn" onclick="restorePlan('${it.id}')">恢復行程</button>`:''}</div></div>
+                </button><div class="plan-quick">${it.editor?`<span class="it-editor-pill">${esc(it.editor)}</span>`:''}<div class="plan-resource-actions">${it.ticketIds.map((t,i)=>`<button class="mini-btn plan-ticket-btn" onclick="V7.previewTicket('${t}')">查看憑證${it.ticketIds.length>1?' '+(i+1):''}</button>`).join('')}${it.address?`<button class="mini-btn plan-nav-btn" onclick="navigateTo('${escAttr(it.address)}')">導航</button>`:''}</div></div></div>
               </div>`).join('')
           : `<div class="slot-empty">尚未安排行程</div>`;
 
