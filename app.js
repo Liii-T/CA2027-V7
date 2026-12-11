@@ -419,18 +419,19 @@
         const cardsHtml = slotItems.length
           ? slotItems.map(it => `
               <div class="it-card ${it.state==='cancelled'?'plan-cancelled':it.state==='done'?'plan-completed':it.id===focusId?'plan-current':''}" data-plan-index="${it.idx}" data-plan-id="${esc(it.id)}">
-                <div class="plan-card-menu">${it.editor?`<span class="it-editor-pill" title="最後編輯者：${esc(it.editor)}" aria-label="最後編輯者：${esc(it.editor)}">${esc(it.editor)}</span>`:''}${cardMenuButton('plans',it.id,it.title)}</div>
                 <div class="plan-card-tools">
                   <button class="drag-handle" aria-label="拖曳排序 ${esc(it.title)}；點擊可編輯" onclick="onDragHandleClick(event,'${selectedDayKey}',${it.idx})">${DRAG_GRIP}</button>
                 </div>
-                ${renderPlanThumbnail(it)}
-                <div class="it-card-body"><div class="plan-card-head">
-                  ${it.state==='done'?'<span class="plan-done">✓ 已完成</span>':it.state==='cancelled'?'<span class="plan-cancel-label">已取消</span>':''}
-                </div><button class="it-card-content" title="編輯行程" onclick="openEditSheet('${selectedDayKey}', ${it.idx})"><span class="edit-action-label">編輯行程：</span><span class="it-card-main">
+                <div class="it-card-body"><div class="plan-card-heading">
+                 <button class="it-card-content" title="編輯行程" onclick="openEditSheet('${selectedDayKey}', ${it.idx})"><span class="edit-action-label">編輯行程：</span><span class="it-card-main">
                   <span class="it-card-title" style="display:block">${getSourceIcon(it.source, it.title)}${esc(it.title)}</span>
-                  ${it.meta ? `<span class="it-card-meta" style="display:block">${esc(it.meta)}</span>` : ''}${it.state==='cancelled'?`<span class="plan-reason">取消原因：${esc(it.reason)}</span>`:''}
-                </span>
-                </button><div class="plan-quick"><div class="plan-resource-actions">${it.ticketIds.map((t,i)=>`<button class="mini-btn plan-ticket-btn" onclick="V7.previewTicket('${t}')">查看憑證${it.ticketIds.length>1?' '+(i+1):''}</button>`).join('')}${it.address?`<button class="mini-btn plan-nav-btn" onclick="navigateTo('${escAttr(it.address)}')">導航</button>`:''}</div></div></div>
+                 </span></button>
+                 <div class="plan-card-menu">${it.editor?`<span class="it-editor-pill" title="最後編輯者：${esc(it.editor)}" aria-label="最後編輯者：${esc(it.editor)}">${esc(it.editor)}</span>`:''}${cardMenuButton('plans',it.id,it.title)}</div>
+                </div><div class="plan-card-detail">${renderPlanThumbnail(it)}<div class="plan-detail-copy">
+                 ${it.state==='done'?'<span class="plan-done">✓ 已完成</span>':it.state==='cancelled'?'<span class="plan-cancel-label">已取消</span>':''}
+                 ${it.meta ? `<span class="it-card-meta" style="display:block">${esc(it.meta)}</span>` : ''}${it.state==='cancelled'?`<span class="plan-reason">取消原因：${esc(it.reason)}</span>`:''}
+                 <div class="plan-quick"><div class="plan-resource-actions">${it.ticketIds.map((t,i)=>`<button class="mini-btn plan-ticket-btn" onclick="V7.previewTicket('${t}')">查看憑證${it.ticketIds.length>1?' '+(i+1):''}</button>`).join('')}${it.address?`<button class="mini-btn plan-nav-btn" onclick="navigateTo('${escAttr(it.address)}')">導航</button>`:''}</div></div>
+                </div></div></div>
               </div>`).join('')
           : `<div class="slot-empty">尚未安排行程</div>`;
 
