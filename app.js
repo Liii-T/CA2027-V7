@@ -110,11 +110,15 @@
     const groupTabs = {plan:'exp', prep:'todo'};
     const reviewPages = ['tickets', 'exp', 'food', 'hotel', 'todo', 'wardrobe', 'packing', 'expenses'];
     const reviewNarrow = window.matchMedia('(max-width:760px)');
-    const reviewLayouts = ['list', 'grid', 'mixed'];
+    const reviewLayouts = ['list', 'grid'];
     const reviewModes = {};
-    for (const page of (window.CA_CONFIG?.mode === 'shared-read' ? [] : reviewPages)) {
+    for (const page of reviewPages) {
       try {
-        const mode = localStorage.getItem('ca2027.layout.' + page);
+        let mode = localStorage.getItem('ca2027.layout.' + page);
+        if (mode === 'mixed') {
+          mode = 'grid';
+          localStorage.setItem('ca2027.layout.' + page, mode);
+        }
         if (reviewLayouts.includes(mode)) reviewModes[page] = mode;
       } catch {}
     }
@@ -128,7 +132,7 @@
       control.hidden = !reviewPages.includes(currentTab);
       const preference = reviewModes[currentTab];
       const mode = preference || defaultReviewLayout();
-      if (preference && !control.hidden) main.dataset.cardLayout = preference;
+      if (!control.hidden) main.dataset.cardLayout = mode;
       else delete main.dataset.cardLayout;
       control.querySelectorAll('[data-layout]').forEach(button => {
         button.setAttribute('aria-pressed', String(button.dataset.layout === mode));
@@ -136,8 +140,9 @@
     }
     function selectReviewLayout(mode) {
       if (!reviewPages.includes(currentTab) || !reviewLayouts.includes(mode)) return;
+      CardActions.close();
       reviewModes[currentTab] = mode;
-      try { if(!V7.sharedRead) localStorage.setItem('ca2027.layout.' + currentTab, mode); } catch {}
+      try { localStorage.setItem('ca2027.layout.' + currentTab, mode); } catch {}
       updateReviewLayout();
     }
     reviewNarrow.addEventListener('change', updateReviewLayout);
@@ -154,7 +159,7 @@
         const on = b.dataset.group ? b.dataset.group === group : b.dataset.tab === currentTab;
         b.classList.toggle('active',on);
         if(on) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
-        if(on){const parent=b.parentElement;parent.style.setProperty('--selection',Array.from(parent.querySelectorAll('.tab-btn:not([hidden])')).indexOf(b));}
+        if(on){const parent=b.parentElement;parent.style.setProperty('--selection',Array.from(parent.querySelectorAll('.tab-btn')).indexOf(b));}
       });
     }
     // V7 pilot boot is handled by the access gate.
@@ -163,7 +168,7 @@
     function renderHeaderAvatar() {
       const avEl = document.getElementById('global-user-avatar');
       if (avEl) {
-        avEl.innerHTML = typeof V7 !== 'undefined' && V7.memberAvatar
+        avEl.innerHTML = typeof V7 !== 'undefined' && !V7.readOnly && V7.memberAvatar
           ? V7.memberAvatar('header')
           : '<span class="v7-avatar v7-header-avatar" aria-hidden="true">🐷</span>';
       }
@@ -181,7 +186,7 @@
     function openIdentityModal(){V7.openSettings();}
     function setCurrentUser(name){if(name!==currentUser)V7.openSettings();}
     function switchTab(tabKey, btnEl) {
-      if(V7.sharedRead && (!V7.isMember() || !['itinerary','expenses'].includes(tabKey))) return;
+      CardActions.close();
       if(planDrag)finishPlanDrag(null,true);
       if (currentTab === tabKey) return;
       ++loadToken;
@@ -221,12 +226,12 @@
     function renderTickets() {
       const items = cache.tickets || [];
       document.getElementById('top-panel').innerHTML = `
-        <section class="wardrobe-bar">
+        <section class="wardrobe-bar ticket-summary">
           <div>
             <div style="font-size:15px;font-weight:700;">🎫 機票與訂票憑證夾</div>
-            <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">已收錄 ${items.length} 份憑證 · ${items.filter(t=>V7.hasTicket(t.id)).length} 份已離線保存</div>
+            <div class="ticket-summary-note">已收錄 ${items.length} 份憑證 · ${items.filter(t=>V7.hasTicket(t.id)).length} 份已離線保存 · 直接把 PDF 丟進 Drive「2027加拿大_訂票與憑證」也會自動同步</div>
           </div>
-          <button class="upload-cta" onclick="editTicket()">＋ 上傳機票／憑證</button><button class="ticket-btn v7-bulk" onclick="V7.downloadAll()">${fileDownloadIcon}全部離線保存</button>
+          <div class="ticket-summary-actions"><button class="ticket-btn v7-bulk" aria-label="全部憑證離線保存" title="全部憑證離線保存" onclick="V7.downloadAll()">${fileDownloadIcon}<span>全部離線</span></button><button class="upload-cta" onclick="editTicket()">＋ 上傳憑證</button></div>
         </section>`;
 
       const cats = ['ALL', '✈️ 機票', '🏨 住宿', '🚅 交通', '🎟️ 門票', '🛡️ 保險', '📄 其他'];
@@ -247,7 +252,7 @@
       document.getElementById('app').innerHTML = `<div class="ticket-grid">${list.map(t => {
         const catSt = getCatStyle(t.category);
         return `
-          <article class="ticket-card">
+          <article class="ticket-card" data-record-id="${esc(t.id)}">
             <div class="ticket-head">
               <div>
                 <div class="tags">
@@ -256,13 +261,13 @@
                 </div>
                 <h3 class="card-title" style="margin-bottom:0;">${esc(t.title)}</h3>
               </div>
-              <button type="button" class="record-edit-btn edit-icon-button" aria-label="編輯憑證：${esc(t.title)}" title="編輯憑證" onclick="editTicket('${t.id}')">${EDIT_PENCIL_ICON}</button>
+              ${cardMenuButton('tickets',t.id,t.title)}
             </div>
             ${t.bookingCode ? `<div><span class="ticket-pnr" onclick="copyBookingCode('${escAttr(t.bookingCode)}')">🔖 ${esc(t.bookingCode)} <small style="color:var(--teal);font-family:inherit;">點此複製</small></span></div>` : ''}
             ${t.note ? `<div class="meta-list"><div class="meta-item"><span class="meta-icon">📝</span><span style="white-space:pre-line;">${esc(t.note)}</span></div></div>` : ''}
             <div style="font-size:11.5px;color:var(--text-muted);">來源：${esc(t.uploader || '旅伴')}${t.createdAt ? ' · ' + esc(t.createdAt) : ''}</div>
-            <div class="ticket-links"><span>${esc(ticketDays(t.id)||'尚未綁定行程')}</span><button class="mini-btn" onclick="bindTicket('${t.id}')">綁定行程</button><button class="mini-btn" onclick="manageFiles('tickets','${t.id}')">附件</button></div><div class="ticket-actions">
-              ${t.offlineFile ? `<button class="ticket-btn primary" onclick="V7.previewTicket('${escAttr(t.id)}')">預覽憑證</button><button class="ticket-btn" onclick="V7.toggleTicket('${escAttr(t.id)}')">${V7.hasTicket(t.id)?'✓ 已保存 · 移除':fileDownloadIcon+'離線保存'}</button>` : '<span style="font-size:12px;color:var(--text-muted);">未提供可下載檔案</span>'}
+            <div class="ticket-links"><span>${esc(ticketDays(t.id)||'尚未綁定行程')}</span></div><div class="ticket-actions">
+              <button class="ticket-btn primary" onclick="V7.previewTicket('${escAttr(t.id)}')" ${t.offlineFile?'':'disabled'}>預覽憑證</button><button class="ticket-btn" onclick="V7.openTicketOriginal('${escAttr(t.id)}')" ${t.offlineFile?'':'disabled'}>開啟原檔</button>
             </div>
           </article>`;
       }).join('')}</div>`;
@@ -421,20 +426,18 @@
         const label = slot === '早' ? '🌅 早' : (slot === '午' ? '☀️ 午' : '🌙 晚');
 
         const cardsHtml = slotItems.length
-          ? slotItems.map(it => V7.sharedRead
-            ? `<div class="it-card shared-plan"><div class="it-card-content"><span class="it-card-title">${esc(it.title)}</span></div></div>`
-            : `
+          ? slotItems.map(it => `
               <div class="it-card ${it.state==='cancelled'?'plan-cancelled':it.state==='done'?'plan-completed':it.id===focusId?'plan-current':''}" data-plan-index="${it.idx}" data-plan-id="${esc(it.id)}">
                 <button class="drag-handle" aria-label="拖曳排序 ${esc(it.title)}；點擊可編輯" onclick="onDragHandleClick(event,'${selectedDayKey}',${it.idx})">${DRAG_GRIP}</button>
                 ${renderPlanThumbnail(it)}
-                <button class="it-card-content" title="編輯行程" onclick="openEditSheet('${selectedDayKey}', ${it.idx})"><span class="edit-action-label">編輯行程：</span><span class="it-card-main">
-                  <span class="plan-time">${esc(it.start||'時間未定')}${it.end?'–'+esc(it.end):''} ${it.state==='done'?'<span class="plan-done">✓ 已完成</span>':it.state==='cancelled'?'<span class="plan-cancel-label">已取消</span>':`<span class="plan-active-label plan-auto-current" ${it.id===focusId?'':'hidden'}>目前行程</span>`}</span><span class="it-card-title" style="display:block">${getSourceIcon(it.source, it.title)}${esc(it.title)}</span>
+                <div class="it-card-body"><div class="plan-card-head">
+                  <span class="plan-time">${esc(it.start||'時間未定')}${it.end?'–'+esc(it.end):''} ${it.state==='done'?'<span class="plan-done">✓ 已完成</span>':it.state==='cancelled'?'<span class="plan-cancel-label">已取消</span>':`<span class="plan-active-label plan-auto-current" ${it.id===focusId?'':'hidden'}>目前行程</span>`}</span>
+                  <div class="plan-card-actions">${it.state==='pending'?`<button type="button" class="plan-icon-button plan-cancel-btn" aria-label="取消行程" title="取消行程" onclick="cancelPlan('${it.id}')"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="m9 11 6 6m0-6-6 6"/></svg></button>`:''}${it.state!=='cancelled'?`<button type="button" class="plan-icon-button plan-complete-btn ${it.state==='done'?'done-quick':''}" aria-label="${it.state==='done'?'撤銷完成':'完成行程'}" title="${it.state==='done'?'撤銷完成':'完成行程'}" aria-pressed="${it.state==='done'}" onclick="quickPlanStatus('${it.id}')"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg></button>`:''}<button type="button" class="plan-icon-button" aria-label="編輯 ${esc(it.title)}" title="編輯行程" onclick="openEditSheet('${selectedDayKey}',${it.idx})">${EDIT_PENCIL_ICON}</button></div>
+                </div><button class="it-card-content" title="編輯行程" onclick="openEditSheet('${selectedDayKey}', ${it.idx})"><span class="edit-action-label">編輯行程：</span><span class="it-card-main">
+                  <span class="it-card-title" style="display:block">${getSourceIcon(it.source, it.title)}${esc(it.title)}</span>
                   ${it.meta ? `<span class="it-card-meta" style="display:block">${esc(it.meta)}</span>` : ''}${it.state==='cancelled'?`<span class="plan-reason">取消原因：${esc(it.reason)}</span>`:''}
                 </span>
-                <span class="it-card-right">
-                  ${it.editor ? `<span class="it-editor-pill">${esc(it.editor)}</span>` : ''}
-                  <span class="it-chevron" aria-hidden="true">${EDIT_PENCIL_ICON}</span>
-                </span></button><div class="plan-quick">${it.state!=='cancelled'?`<button class="mini-btn ${it.state==='done'?'done-quick':''}" onclick="quickPlanStatus('${it.id}')" aria-pressed="${it.state==='done'}">${it.state==='done'?'撤銷完成':'完成'}</button>${it.state==='done'?'':`<button class="mini-btn plan-cancel-btn" onclick="cancelPlan('${it.id}')">取消行程</button>`}`:`<button class="mini-btn" onclick="restorePlan('${it.id}')">恢復行程</button>`}${it.ticketIds.map(t=>`<button class="mini-btn" onclick="V7.previewTicket('${t}')">憑證</button>`).join('')}${it.address?`<button class="mini-btn" onclick="navigateTo('${escAttr(it.address)}')">導航</button>`:''}</div>
+                </button><div class="plan-quick">${it.editor?`<span class="it-editor-pill">${esc(it.editor)}</span>`:''}<div class="plan-resource-actions">${it.ticketIds.map((t,i)=>`<button class="mini-btn plan-ticket-btn" onclick="V7.previewTicket('${t}')">查看憑證${it.ticketIds.length>1?' '+(i+1):''}</button>`).join('')}${it.address?`<button class="mini-btn plan-nav-btn" onclick="navigateTo('${escAttr(it.address)}')">導航</button>`:''}</div>${it.state==='cancelled'?`<button class="mini-btn plan-restore-btn" onclick="restorePlan('${it.id}')">恢復行程</button>`:''}</div></div>
               </div>`).join('')
           : `<div class="slot-empty">尚未安排行程</div>`;
 
@@ -442,7 +445,7 @@
           <div class="slot-block" data-slot="${slot}">
             <div class="slot-block-head">
               <span class="slot-pill ${pillCls}">${label}</span>
-              ${V7.sharedRead ? '' : `<button class="slot-add-btn" onclick="openAddSheet('${slot}')">＋ 新增</button>`}
+              <button class="slot-add-btn" onclick="openAddSheet('${slot}')">＋ 新增</button>
             </div>
             <div class="slot-drop-list">${cardsHtml}</div>
           </div>`;
@@ -451,7 +454,7 @@
       document.getElementById('app').innerHTML = `
         <section class="day-board ${dragSaving?'is-saving':''}">
           <div class="day-board-head">
-            <div class="day-head-main"><div class="day-title-line" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div class="day-head-main"><div class="day-title-line">
               <span class="day-badge">${esc(dayObj.dayKey)}</span>
               <strong class="day-date">${esc(fixedItineraryDate(selectedDayKey))}</strong>
               <span class="tag" style="background:${dayStyle.bg};color:${dayStyle.text};">📍 ${esc(dayRegion.display)}</span>
@@ -465,7 +468,7 @@
           ${dayObj.extra.length ? `<div class="day-extra-box">✨ 宵夜／備註：\n${esc(dayObj.extra.join('\n'))}</div>` : ''}
           ${dayObj.cost ? `<div class="day-extra-box" style="color:var(--text-sub);font-weight:600;">${esc(dayObj.cost)}</div>` : ''}
 
-          ${V7.sharedRead ? '' : `<button class="add-main-cta" onclick="openAddSheet('早')">＋ 新增 ${esc(dayObj.dayKey)} 行程</button>`}
+          <button class="add-main-cta" onclick="openAddSheet('早')">＋ 新增 ${esc(dayObj.dayKey)} 行程</button>
         </section>`;
     }
 
@@ -511,7 +514,8 @@
         list.forEach(item => {
           const priColor = item.priority.includes('高') ? 'background:#fee2e2;color:#dc2626;' : (item.priority.includes('中') ? 'background:#fef3c7;color:#b45309;' : 'background:#d1fae5;color:#047857;');
           html += `
-            <article class="todo-card ${item.done ? 'done' : ''}">
+            <article class="todo-card swipe-card ${item.done ? 'done' : ''}" data-swipe-kind="todo" data-record-id="${esc(item.id)}">
+              ${cardSwipeActions('todo',item.id,item.title)}<div class="swipe-content todo-surface">
               <button class="todo-check ${item.done ? 'checked' : ''}" aria-label="切換完成狀態" aria-pressed="${item.done}" onclick="onToggleTodo(${item.idx})">${item.done ? '✓' : ''}</button>
               <div class="todo-body">
                 <div class="tags">${item.priority ? `<span class="tag" style="${priColor}">${esc(item.priority)}</span>` : ''}${item.owner ? `<span class="tag">👤 ${esc(item.owner)}</span>` : ''}${item.due ? `<span class="tag">📅 ${esc(item.due)}</span>` : ''}${item.budget ? `<span class="tag">💵 ${esc(item.budget)}</span>` : ''}</div>
@@ -519,7 +523,8 @@
                 ${item.note ? `<div class="meta-list"><div class="meta-item"><span class="meta-icon">📝</span><span>${esc(item.note)}</span></div></div>` : ''}
                 ${item.linkUrl ? `<a class="todo-link" href="${esc(item.linkUrl)}" target="_blank" rel="noopener">🔗 ${esc(item.linkText || '開啟連結')}</a>` : ''}
               </div>
-              <button type="button" class="record-edit-btn edit-icon-button" title="編輯待辦" onclick="editTodo('${item.id}')" aria-label="編輯 ${esc(item.title)}">${EDIT_PENCIL_ICON}</button>
+              ${cardMenuButton('todo',item.id,item.title)}
+              </div>
             </article>`;
         });
         html += '</div></div>';
@@ -531,36 +536,38 @@
     function renderExpenses() {
       const data = cache.expenses;
       if (!data) return;
-      const totalTwd = V7.sharedRead ? data.totalTwd : data.items.reduce((s, i) => s + i.twd, 0);
-      const format = V7.sharedRead ? CASharedRead.amount : money;
+      const totalTwd = data.items.reduce((s, i) => s + i.twd, 0);
+      const totalText = money(totalTwd);
+      const averageText = money(totalTwd / 4);
       const previousDetails = document.getElementById('expense-members');
       const refocusSummary = previousDetails?.querySelector('summary') === document.activeElement;
       const memberRows = MEMBERS.map(m => {
         const st = data.memberStats[m] || { spent: 0, settle: 0 };
         const sr = st.settle;
         const bc = sr > 0 ? 'settle-pos' : (sr < 0 ? 'settle-neg' : 'settle-zero');
-        const bt = V7.sharedRead ? CASharedRead.net(sr) : sr > 0 ? `應收 +${money(sr)}` : (sr < 0 ? `應付 ${money(sr)}` : '已結清');
+        const bt = sr > 0 ? `應收 +${money(sr)}` : (sr < 0 ? `應付 ${money(sr)}` : '已結清');
         return `<li>
-          <span class="member-name">${MEMBER_AVATARS[m]?`<img src="${esc(MEMBER_AVATARS[m])}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`:''}${esc(m)}</span>
-          <div class="expense-member-amounts"><strong>${V7.sharedRead ? CASharedRead.nt(st.spent) : 'NT$ '+money(st.spent)}</strong><span class="settle-badge ${bc}">${bt}</span></div>
+          <span class="member-name">${memberAvatarHtml(m)}${esc(m)}</span>
+          <div class="expense-member-amounts"><strong>NT$ ${money(st.spent)}</strong><span class="settle-badge ${bc}">${bt}</span></div>
         </li>`;
       }).join('');
-      const topHtml = `<section class="money-summary expense-summary" aria-labelledby="expense-total-label">
+      const topHtml = `<section class="money-summary expense-summary${Math.max(totalText.length, averageText.length) > 12 ? ' has-long-amount' : ''}" aria-labelledby="expense-total-label">
         <div class="money-summary-primary">
           <h2 id="expense-total-label">實付總額</h2>
-          <p><span class="money-summary-unit">NT$</span> <strong>${format(totalTwd)}</strong></p>
+          <p><span class="money-summary-unit">NT$</span> <strong>${totalText}</strong></p>
+          <button class="mini-btn expense-settlement" onclick="showSettlement()">分帳結算 ›</button>
         </div>
         <div class="money-summary-breakdown">
           <table aria-labelledby="expense-total-label"><tbody>
             <tr><th scope="row">已記帳筆數</th><td>${data.items.length} 筆</td></tr>
-            <tr><th scope="row">每人平均</th><td>NT$ ${format(totalTwd === null ? null : totalTwd / MEMBERS.length)}</td></tr>
+            <tr><th scope="row">每人平均</th><td>NT$ ${averageText}</td></tr>
           </tbody></table>
           <details class="expense-members" id="expense-members"${previousDetails?.open ? ' open' : ''}>
             <summary>個人已花費</summary><ul role="list">${memberRows}</ul>
           </details>
         </div>
       </section>`;
-      document.getElementById('top-panel').innerHTML = topHtml + `<div class="v7-tools">${V7.sharedRead ? '' : '<button class="upload-cta" onclick="editExpense()">＋ 快速記帳</button>'}<button class="mini-btn" onclick="showSettlement()">分帳結算 ›</button></div>`;
+      document.getElementById('top-panel').innerHTML = topHtml + `<div class="v7-tools"><button class="upload-cta" onclick="editExpense()">＋ 快速記帳</button></div>`;
       if (refocusSummary) document.querySelector('#expense-members > summary').focus({preventScroll: true});
 
       const types = [];
@@ -579,19 +586,31 @@
       document.getElementById('filters').innerHTML = fHtml;
 
       const filtered = data.items.filter(i => (expFilter.payer === 'ALL' || i.payer === expFilter.payer) && (expFilter.type === 'ALL' || i.type === expFilter.type));
-      document.getElementById('app').innerHTML = '<div class="exp-list">' + filtered.map(i => {
+      if (!filtered.length) {
+        document.getElementById('app').innerHTML = '<div class="state-box">沒有符合篩選的消費紀錄。</div>';
+        return;
+      }
+      const byDate = new Map();
+      for (const item of filtered) {
+        const date = item.date || '';
+        if (!byDate.has(date)) byDate.set(date, []);
+        byDate.get(date).push(item);
+      }
+      const dates = [...byDate.keys()].sort((a,b) => b.localeCompare(a));
+      document.getElementById('app').innerHTML = dates.map(date => `<section class="expense-date-group" aria-label="${esc(date || '未填日期')}的消費">
+        <div class="region-header"><h2 class="region-title">${date ? `<time datetime="${esc(date)}">${esc(date)}</time>` : '未填日期'}</h2><span class="region-count">${byDate.get(date).length} 筆</span></div><div class="exp-list">` + byDate.get(date).map(i => {
         const st = getCatStyle(i.type);
         return `
-          <article class="exp-card">
+          <article class="exp-card" data-record-id="${esc(i.id)}">
             <div class="exp-left">
-              <div class="tags"><span class="tag" style="background:${st.bg};color:${st.text};">${esc(i.type)}</span>${i.date ? `<span class="tag">📅 ${esc(i.date)}</span>` : ''}${i.card ? `<span class="tag">💳 ${esc(i.card)}</span>` : ''}</div>
+              <div class="tags"><span class="tag" style="background:${st.bg};color:${st.text};">${esc(i.type)}</span>${i.card ? `<span class="tag">💳 ${esc(i.card)}</span>` : ''}</div>
               <h3 class="card-title" style="margin-bottom:4px;">${esc(i.title)}</h3>
-              <div class="exp-meta">付款：<strong>${esc(i.payer || '—')}</strong>${V7.sharedRead ? '' : ' · 分攤：'+esc(i.split || '—')}</div>
+              <div class="exp-meta">付款：<strong>${esc(i.payer || '—')}</strong> · 分攤：${esc(i.split || '—')}</div>
             </div>
-            <div class="exp-money"><div class="price-main">${V7.sharedRead ? CASharedRead.nt(i.twd) : 'NT$ '+money(i.twd)}</div>${(V7.sharedRead ? i.cad !== null : i.cad > 0) ? `<div class="price-sub">$${i.cad.toLocaleString()} CAD</div>` : ''}</div>${V7.sharedRead ? CASharedRead.rowDetails(i) : `<div class="exp-actions"><button class="expense-attach-btn ${i.attachments?.length?'has-files':''}" onclick="manageFiles('expenses','${i.id}')" aria-label="${esc(i.title)} 的附件">${ATTACH_ICON} ${i.attachments?.length?'圖片 '+i.attachments.length:'附圖'}</button><button type="button" class="record-edit-btn edit-icon-button" title="編輯消費" onclick="editExpense('${i.id}')" aria-label="編輯 ${esc(i.title)}">${EDIT_PENCIL_ICON}</button></div>`}
+            <div class="exp-actions">${cardMenuButton('expenses',i.id,i.title)}</div>
+            <div class="exp-money"><div class="price-main">NT$ ${money(i.twd)}</div>${i.cad > 0 ? `<div class="price-sub">$${i.cad.toLocaleString()} CAD</div>` : ''}</div>
           </article>`;
-      }).join('') + '</div>';
-      if(V7.sharedRead && !filtered.length) document.getElementById('app').innerHTML = '<div class="state-box">' + (data.items.length ? '沒有符合篩選的消費。' : '試算表目前沒有消費明細。') + '</div>';
+      }).join('') + '</div></section>').join('');
     }
 
     function shortRegionName(full) {
@@ -689,7 +708,9 @@
           const hasImg = item.images.length > 0;
           const catSt = item.category ? getCatStyle(item.category) : null;
           html += `
-            <article class="card trip-list-card ${item.checked ? 'is-checked' : 'is-unchecked'} ${hasImg ? 'has-gallery' : ''}">
+            <article class="card trip-list-card swipe-card ${item.checked ? 'is-checked' : 'is-unchecked'} ${hasImg ? 'has-gallery' : ''}" data-swipe-kind="${currentTab}" data-record-id="${esc(item.id)}">
+              ${cardSwipeActions(currentTab,item.id,item.name)}<div class="swipe-content trip-list-surface">
+              ${cardMenuButton(currentTab,item.id,item.name)}
               <div class="trip-list-main" role="button" tabindex="0" onclick="openTripLightbox(${item.idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openTripLightbox(${item.idx})}">
                 ${hasImg ? `<div class="thumb-wrap"><img class="thumb" src="${esc(item.images[0])}" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none';this.parentElement.classList.add('thumb-missing')">${item.images.length > 1 ? `<span class="thumb-badge">${item.images.length} 張</span>` : ''}</div>` : `<div class="thumb-wrap thumb-missing"><span>${currentTab==='food'?'🍽️':currentTab==='hotel'?'🏠':'✧'}</span></div>`}
                 <div class="card-content">
@@ -700,6 +721,7 @@
                 </div>
               </div>
               <div class="trip-list-actions"><button class="select-btn ${item.checked ? 'checked' : ''}" aria-pressed="${item.checked}" onclick="onToggleTrip(${item.idx})">${item.checked ? '✓ 已加入' : '+ 加入'}</button></div>
+              </div>
             </article>`;
         });
         html += '</div></div>';
@@ -737,12 +759,13 @@
         const hasImg = item.image && /^data:image\/(?:svg\+xml|png|jpeg|webp);base64,/.test(item.image);
         const borrowersHtml = (item.borrowers && item.borrowers.length) ? `<span>一起穿：</span>` + item.borrowers.map(b => `<span class="borrower-tag">${esc(b)}</span>`).join('') : `<span>目前還沒人登記一起穿</span>`;
         const footerHtml = isOwner
-          ? `<span class="w-mine-tag">👑 ${esc(currentUser)} 帶的</span><button class="del-btn" onclick="onDeleteClothing('${escAttr(item.id)}')">刪除</button>`
+          ? `<span class="w-mine-tag">👑 ${esc(currentUser)} 帶的</span>`
           : `<button class="select-btn full ${isBorrowed ? 'checked' : ''}" onclick="onToggleWear('${escAttr(item.id)}')">${isBorrowed ? '✓ 我也要穿（已登記）' : '🤝 我要一起穿'}</button>`;
         return `
-          <article class="w-card">
+          <article class="w-card" data-record-id="${esc(item.id)}">
+            ${isOwner ? `<div class="w-card-menu">${cardMenuButton('wardrobe',item.id,item.name)}</div>` : ''}
             <div class="w-photo-box" ${hasImg ? `onclick="openWardrobeLightbox('${escAttr(item.id)}')"` : ''}>
-              ${hasImg ? `<img class="w-photo" src="${esc(item.image)}" loading="lazy" referrerpolicy="no-referrer">` : `<div class="w-photo-empty">🧥</div>`}
+              ${hasImg ? `<img class="w-photo" src="${esc(item.image)}" alt="${esc(item.name)}" loading="lazy" referrerpolicy="no-referrer">` : `<div class="w-photo-empty">🧥</div>`}
               <span class="w-owner-badge">${esc(item.owner)} 帶的</span>
             </div>
             <div class="w-body">
@@ -751,7 +774,7 @@
                 <h3 class="card-title">${esc(item.name)}</h3>
                 ${item.note ? `<div class="meta-list"><div class="meta-item"><span class="meta-icon">📝</span><span>${esc(item.note)}</span></div></div>` : ''}
               </div>
-              <div><div class="w-borrowers">${borrowersHtml}</div>${isOwner?`<button type="button" class="record-edit-btn edit-icon-button" aria-label="編輯衣物" title="編輯衣物" onclick="editWardrobe('${item.id}')">${EDIT_PENCIL_ICON}</button>`:''}${item.fileId?`<button class="mini-btn" onclick="V7.previewFile('${item.fileId}','衣物照片')">查看圖片</button>`:''}<div class="w-footer">${footerHtml}</div></div>
+              <div><div class="w-borrowers">${borrowersHtml}</div>${item.fileId?`<button class="mini-btn" onclick="V7.previewFile('${item.fileId}','衣物照片')">查看圖片</button>`:''}<div class="w-footer">${footerHtml}</div></div>
             </div>
           </article>`;
       }).join('') + '</div>';

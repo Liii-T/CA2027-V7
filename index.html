@@ -13,10 +13,12 @@
 <link rel="icon" href="assets/icon-192.png">
   <link rel="stylesheet" href="design-system.css">
 <link rel="stylesheet" href="v7.css">
+<link rel="stylesheet" href="ui.css">
 </head>
 <body data-access="locked" data-readonly="false">
+<div class="gate-scene" aria-hidden="true" inert><div class="gate-scene-header"><img src="assets/icon-192.png" alt=""><strong>加拿大 2027</strong></div><div class="gate-scene-calendar"><strong>2027 年 2–3 月</strong><div class="gate-scene-days"><span>24</span><span>25</span><span>26</span><span>27</span><span>28</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div></div><div class="gate-scene-day"><strong>每日行程</strong><div></div><div></div><div></div></div></div>
 
-<section id="v7-gate" class="v7-gate" aria-label="旅伴登入"><div class="v7-gate-card"><div class="v7-brandmark"><img src="assets/icon-192.png" alt="加拿大 2027"></div><p class="v7-overline">TRAVEL COMPANION · V7.6 BETA</p><h1>加拿大 2027</h1><p class="v7-description" id="v7-intro">私人旅行空間，請選擇旅伴。</p><div id="v7-gate-content"></div><p id="v7-gate-error" class="v7-error" role="alert"></p><div id="v7-gate-tools"></div></div></section>
+<section id="v7-gate" class="v7-gate" aria-label="旅伴登入"><div class="v7-gate-card"><span class="sheet-handle" aria-hidden="true"></span><div class="v7-brandmark"><img src="assets/icon-192.png" alt="加拿大極光之旅" width="62" height="62"></div><h1>選擇旅伴</h1><p class="v7-description" id="v7-intro">私人旅行空間，請選擇旅伴。</p><div id="v7-gate-content"></div><p id="v7-gate-error" class="v7-error" role="alert"></p><div id="v7-gate-tools"></div></div></section>
 <section id="v7-public" class="v7-public" hidden><header class="v7-public-head"><div><small>CANADA 2027 · 公開旅行書</small><h1>旅遊資訊</h1></div><button class="mini-btn" onclick="V7.backToGate()">旅伴登入</button></header><div class="v7-note">訪客唯讀 · 不含私人行程、憑證與消費。</div><div id="v7-public-content"></div></section>
 <div class="modal-backdrop" id="v7-settings" onclick="if(event.target===this)V7.closeSettings()"><div class="modal-card narrow" role="dialog" aria-modal="true" aria-labelledby="v7-settings-title"><div class="form-head"><div class="v7-settings-heading"><button type="button" id="v7-settings-back" class="form-close v7-settings-back" onclick="V7.backSettings()" aria-label="返回設定" hidden>‹</button><h2 id="v7-settings-title">設定與離線資料</h2></div><button class="form-close" onclick="V7.closeSettings()" aria-label="關閉">×</button></div><div class="form-body" id="v7-settings-body"></div></div></div>
 <div class="modal-backdrop" id="v7-detail" onclick="if(event.target===this)V7.closeDetail()"><div class="modal-card wide" role="dialog" aria-modal="true"><div class="form-head"><h2 id="v7-detail-title">詳細資訊</h2><button class="form-close" onclick="V7.closeDetail()" aria-label="關閉">×</button></div><div class="form-body" id="v7-detail-body"></div></div></div>
@@ -49,9 +51,8 @@
     <section class="filter-panel" id="filters"></section>
 
     <div class="review-layout" id="review-layout" role="group" aria-label="卡片檢視方式" hidden>
-      <button type="button" data-layout="list" aria-pressed="false" aria-controls="app" onclick="selectReviewLayout('list')"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M3.5 6h.5m-.5 6h.5m-.5 6h.5"/></svg>列表</button>
-      <button type="button" data-layout="grid" aria-pressed="false" aria-controls="app" onclick="selectReviewLayout('grid')"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>等寬格狀</button>
-      <button type="button" data-layout="mixed" aria-pressed="false" aria-controls="app" onclick="selectReviewLayout('mixed')"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>寬窄交錯</button>
+      <button type="button" data-layout="list" title="列表" aria-label="列表" aria-pressed="false" aria-controls="app" onclick="selectReviewLayout('list')"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M3.5 6h.5m-.5 6h.5m-.5 6h.5"/></svg><span class="review-layout-label">列表</span></button>
+      <button type="button" data-layout="grid" title="等寬格狀" aria-label="等寬格狀" aria-pressed="false" aria-controls="app" onclick="selectReviewLayout('grid')"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span class="review-layout-label">等寬格狀</span></button>
     </div>
     <section id="app">
       <div class="state-box"><div class="spinner"></div>正在從 Google Sheet 讀取資料...</div>
@@ -71,9 +72,9 @@
 <script src="model.js"></script>
 <script src="transport.js"></script>
 <script src="api.js"></script>
-<script src="shared-read.js"></script>
 <script src="app.js"></script>
 <script src="v7.js"></script>
 <script src="travel.js"></script>
+<script src="interactions.js"></script>
 </body>
 </html>

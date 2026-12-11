@@ -1,6 +1,6 @@
 /* SwiftUI V6.2 base kept intact. Foundation pilot-specific access and storage panels. */
 [hidden]{display:none!important}
-body{font-family:-apple-system,BlinkMacSystemFont,"Noto Sans TC","Segoe UI",sans-serif}
+body{font-family:inherit}
 body:not([data-access=member])>.topbar,body:not([data-access=member])>.bottom-nav,body:not([data-access=member])>.main{display:none!important}
 
 /* Fade scrolling content into the page background beneath the floating navigation. */
@@ -8,7 +8,7 @@ body[data-access="member"]::after {
   content: "";
   position: fixed;
   inset: auto 0 0;
-  height: calc(var(--footer-height) + 28px + env(safe-area-inset-bottom, 0px));
+  height: calc(var(--footer-height) + 12px + env(safe-area-inset-bottom, 0px));
   z-index: 39;
   pointer-events: none;
   background: linear-gradient(to bottom, transparent, var(--bg) 90%);
@@ -17,10 +17,10 @@ body[data-access="member"]::after {
   body[data-access="member"]::after {
     background: var(--bg);
     background: color-mix(in srgb, var(--bg) 88%, transparent);
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
-    -webkit-mask-image: linear-gradient(to bottom, transparent, #000b 32%, black 80%);
-    mask-image: linear-gradient(to bottom, transparent, #000b 32%, black 80%);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000b 64%, black 90%);
+    mask-image: linear-gradient(to bottom, transparent, #000b 64%, black 90%);
   }
 }
 @media (prefers-reduced-transparency: reduce) {
@@ -32,8 +32,23 @@ body[data-access="member"]::after {
 }
 body:not([data-access=member]){padding-bottom:0!important}
 body[data-access=member] #v7-gate,body[data-access=guest] #v7-gate{display:none}
-.v7-gate{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px 16px;box-sizing:border-box;background:radial-gradient(ellipse at 50% 0,#e5efec 0,transparent 45%),#f5f5f7}
-.v7-gate-card{width:min(100%,420px);background:#fff;border:1px solid #e7e7ec;border-radius:28px;padding:30px 24px 22px;text-align:center;box-shadow:0 12px 44px #18181b0b}
+.v7-gate {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background: var(--bg);
+}
+.v7-gate-card {
+  width: min(100%, 420px);
+  padding: 32px 24px 24px;
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  background: var(--surface);
+  text-align: center;
+  box-shadow: var(--shadow-card);
+}
 .v7-brandmark{margin:0 auto 20px;width:62px;height:62px;background:#18181b;color:#fff;border-radius:20px;display:grid;place-content:center;font-weight:800;font-size:21px;letter-spacing:-1px;line-height:1.1}.v7-brandmark span{font-size:13px;letter-spacing:2px;color:#bce3d7}
 .v7-overline{font-size:10px;font-weight:700;letter-spacing:2px;color:#74747e;margin:0 0 7px}.v7-gate h1{font-size:28px;letter-spacing:-.9px;margin:0;color:#18181b}.v7-description{font-size:13px;color:#74747e;line-height:1.6;margin:9px 0 25px}.v7-avatars{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:20px 0 24px}.v7-person{border:0;padding:5px 0 8px;background:transparent;color:#18181b;display:flex;flex-direction:column;align-items:center;gap:10px;font-weight:650;cursor:pointer;font-size:14px}.v7-avatar{display:grid;place-items:center;width:100%;max-width:64px;aspect-ratio:1;border-radius:50%;font-size:28px;background:var(--member-color,#eaeaf0);border:1px solid #18181b09;overflow:hidden}.v7-avatar img{width:100%;height:100%;object-fit:cover}.v7-person:active{transform:scale(.96)}.v7-guest-btn{display:flex;align-items:center;justify-content:space-between;text-align:left;width:100%;padding:13px 14px;border:0;border-radius:14px;background:#f5f5f7;color:#18181b;gap:10px;cursor:pointer;min-height:56px}.v7-guest-btn strong{display:block;font-size:14px}.v7-guest-btn small{color:var(--text-sub);font-size:11px;display:block;margin-top:3px}.v7-error{color:#b42c3c;font-size:13px;min-height:17px;line-height:1.5;margin:12px 0}.v7-note{font-size:12px;color:#74747e;line-height:1.65;background:#f5f5f7;border-radius:12px;padding:12px}.v7-gate-tools{font-size:12px;color:#74747e}.v7-pin-head{display:flex;align-items:center;justify-content:space-between}.v7-pin-input{text-align:center!important;font-size:24px!important;letter-spacing:12px;height:58px!important;font-variant-numeric:tabular-nums}.v7-remember{display:flex;gap:8px;align-items:center;text-align:left;font-size:13px;margin:16px 0}.v7-remember input{accent-color:#0485f7;width:18px;height:18px}.v7-pin-form .submit-btn{min-height:46px}.v7-demo-tip{font-size:12px;color:#74747e;margin:9px 0 4px}.v7-status{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:12px;color:#74747e;padding:0 2px 4px;min-width:0}.v7-status b{font-size:12px;color:#18181b}.v7-status [data-status]{display:inline-flex;align-items:center;gap:5px}.v7-status [data-status]::before{content:"";width:7px;height:7px;border-radius:100%;background:#348354}.v7-status [data-status=offline]::before{background:#b47a19}.v7-status [data-status=error]::before{background:#b42c3c}.main[data-view=itinerary] .v7-status{grid-column:1/-1}.v7-storage-hero{padding:16px;background:#f5f5f7;border-radius:18px;display:flex;flex-direction:column;gap:8px}.v7-storage-number{font-size:30px;font-weight:700;letter-spacing:-1px;line-height:1;color:#18181b}.v7-storage-bar{height:7px;background:#eaeaf0;border-radius:99px;overflow:hidden}.v7-storage-bar>span{display:block;background:#0485f7;height:100%;border-radius:99px}.v7-set-group{border:1px solid #e7e7ec;border-radius:16px;overflow:hidden}.v7-set-row{padding:12px;display:flex;align-items:center;gap:12px;justify-content:space-between;min-height:48px;font-size:13px}.v7-set-row+.v7-set-row{border-top:1px solid #e7e7ec}.v7-set-row small{font-size:11px;color:#74747e;display:block;margin-top:4px}.v7-action{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;border:0;background:#fff;text-align:left;color:#18181b;font-size:14px;font-weight:600;cursor:pointer;padding:13px;min-height:46px}.v7-action+.v7-action{border-top:1px solid #e7e7ec}.v7-action.danger{color:#b42c3c}.v7-action:disabled{color:#a1a1aa}.v7-public{max-width:740px;margin:auto;padding:24px 16px;min-height:100dvh}.v7-public-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}.v7-public-head small{color:#74747e;font-size:11px;letter-spacing:1px}.v7-public h1{margin:6px 0 0;font-size:26px}.v7-public-card{background:white;border:1px solid #e7e7ec;border-radius:18px;margin-top:12px;padding:18px}.v7-public-card h3{margin:8px 0;font-size:18px}.v7-public-card p{font-size:13px;color:#50505a;line-height:1.65}.v7-preview-frame{width:100%;height:min(60vh,520px);border:0;background:#f5f5f7;border-radius:12px}.v7-bulk{flex:none;max-width:200px}.v7-status-button{background:transparent;border:0;color:#0485f7;font:inherit;padding:6px 0;cursor:pointer}
 /* Pilot is deliberately read-only. Retain recognizable list states without exposing edit actions. */
@@ -479,19 +494,98 @@ body[data-readonly=true] .it-chevron .edit-pencil-icon{display:none}
     border-color:var(--ink);background:var(--ink);
   }
 }
-body[data-shared-read] .bottom-inner { grid-template-columns: repeat(2,minmax(0,1fr)); }
-body[data-shared-read] .bottom-inner::before { width: 50%; }
-body[data-shared-read] .bottom-inner [hidden] { display: none; }
-body[data-shared-read] .shared-plan, body[data-shared-read] .shared-plan .it-card-content { cursor: default; }
-body[data-shared-read] .shared-plan .it-card-content { min-width: 0; overflow-wrap: anywhere; }
-.shared-row-detail { grid-area: actions; min-width: 0; }
-.shared-row-detail summary { cursor: pointer; padding: 10px 0; font-size: 13px; font-weight: 600; color: var(--text-sub); }
-body[data-shared-read] .main:not([data-card-layout=grid]):not([data-card-layout=mixed]) .exp-card {
-  grid-template-columns: minmax(0,1fr) auto;
-  grid-template-areas: "info amount" "actions actions";
+
+/* Match the original type, surfaces and spacing across the newer controls. */
+.v7-brandmark { overflow: hidden; display: block; padding: 0; }
+.v7-brandmark img { width: 100%; height: 100%; object-fit: cover; }
+.v7-gate .v7-description {
+  margin: 10px 0 24px;
+  font-size: 14px;
+}
+.v7-gate .v7-avatars { gap: 12px; margin: 24px 0; }
+.v7-gate .v7-person { gap: 12px; }
+.v7-gate .v7-avatar {
+  border: 3px solid var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.v7-gate .v7-person:focus-visible { border-radius: 12px; }
+.v7-gate .v7-error:empty { display: none; }
+.v7-gate .v7-demo-tip { margin-top: 18px; }
+.v7-pin-form { display: grid; gap: 12px; }
+.v7-pin-form .field-label { text-align: left; margin: 0; }
+.v7-pin-form .v7-remember { margin: 0; }
+
+.day-title-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.filter-panel { margin-bottom: 10px; }
+.region-header { margin-bottom: 10px; }
+.region-title { font-size: 16px; }
+.trip-list-card .thumb-missing { display: none; }
+.trip-list-card .card-title { line-height: 1.5; }
+.trip-list-card .trip-list-actions { align-self: center; }
+.planning-summary :is(th, td):nth-child(3) { border-left: 1px solid var(--line); }
+.planning-summary :is(th, td):nth-child(2) { border-left: 1px solid var(--line); }
+.money-summary-primary strong { letter-spacing: -.035em; }
+.money-summary .expense-settlement {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 8px 0;
+  margin-bottom: -6px;
+  color: var(--text-sub);
+  background: transparent;
+  font-size: 12px;
+}
+.money-summary th, .expense-members > summary { font-size: 13px; }
+
+@media (max-width: 760px) {
+  .topbar-row > .mobile-brand .brand-copy span { display: none; }
+  .topbar-row > .mobile-brand h1 { font-size: 16px; }
+  .v7-clock { gap: 6px; padding: 8px; margin-bottom: 14px; }
+  .v7-clock .v7-clock-place { font-size: 12px; }
+  .v7-clock .v7-clock-date { font-size: 10px; }
+  .v7-clock strong { font-size: 17px; }
+  .v7-clock > .v7-clock-cell { gap: 2px; }
+  .day-date { font-size: 17px; }
+  .day-title-line { gap: 8px; }
+  .day-board, .cal-card { border-radius: 20px; }
+  .review-layout button { width: 44px; padding: 0; }
+  .review-layout-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .trip-list-card { border-radius: 16px; padding: 12px; }
+  .trip-list-card .tags { margin-bottom: 4px; }
+  .trip-list-card .trip-list-actions .select-btn { min-height: 36px; }
+  .planning-summary th { font-size: 12px; }
+  .planning-summary td { font-size: 20px; letter-spacing: -.025em; }
+  .planning-summary small { font-size: 11px; letter-spacing: 0; }
+  .money-summary-primary h2 { font-size: 13px; }
+  .money-summary-primary strong { font-size: 26px; }
+  .money-summary-unit { font-size: 12px; }
 }
 
-/* Original trip artwork; use the same files on sign-in and member surfaces. */
-.v7-brandmark{display:grid;place-items:center;overflow:hidden;padding:0;background:transparent}
-.v7-brandmark img{width:100%;height:100%;object-fit:cover;display:block}
-.v7-inline-avatar{display:inline-block;width:24px;height:24px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-inline-end:5px}
+@media (min-width: 390px) and (max-width: 719px) {
+  .money-summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+  .money-summary-primary { display: flex; flex-direction: column; justify-content: center; padding: 14px 12px; }
+  .money-summary-primary p { display: block; margin-top: 8px; }
+  .money-summary-primary strong { display: block; }
+  .money-summary table { width: calc(100% - 24px); margin: 4px 12px; }
+  .expense-members { margin-inline: 12px; }
+  .expense-members li { align-items: flex-start; gap: 6px; }
+  .money-summary:has(.expense-members[open]) .money-summary-breakdown { display: contents; }
+  .money-summary .expense-members[open] { grid-column: 1 / -1; }
+}
+
+@media (max-width: 360px) {
+  .topbar-row > .mobile-brand h1 { font-size: 14px; }
+  .v7-gate .v7-avatars { gap: 8px; }
+  .v7-clock { padding: 7px; gap: 4px; }
+  .v7-clock strong { font-size: 16px; }
+  .trip-list-card { padding: 10px; }
+}
+
+.money-summary.has-long-amount { grid-template-columns: minmax(0, 1fr); }
+.money-summary.has-long-amount th { white-space: nowrap; }

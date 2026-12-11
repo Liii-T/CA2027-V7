@@ -15,7 +15,7 @@ const CA_MODEL=(()=>{
  const one=(x,a)=>{if(!a.includes(x))fail('VALIDATION','選項不正確');return x};
  const bool=x=>{if(typeof x!=='boolean')fail('VALIDATION','狀態不正確');return x};
  const url=x=>{text(x,1500);if(x&&!/^https?:\/\/[^\s<>"']+$/i.test(x))fail('VALIDATION','只接受 http / https 網址');return x};
- const image=x=>{text(x,42000);if(x&&!/^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[a-zA-Z0-9+/=]+$/.test(x))fail('VALIDATION','圖片格式不正確');return x};
+ const image=x=>{text(x,42000);if(x&&!/^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[a-zA-Z0-9+/=]+$/.test(x)&&!/^https:\/\/[^\s<>"']+$/.test(x))fail('VALIDATION','圖片格式不正確');return x};
  const id=x=>{if(x!==''&&!safeId(x))fail('VALIDATION','識別碼不正確');return x};
  const ids=(x,max=20)=>{if(!Array.isArray(x)||x.length>max||new Set(x).size!==x.length||x.some(v=>!safeId(v)))fail('VALIDATION','關聯資料不正確');return x};
  const active=(m,k)=>Object.values(m.records[k]||{}).filter(r=>!r.deleted);
@@ -57,7 +57,7 @@ const CA_MODEL=(()=>{
   if('images'in f){if(!Array.isArray(f.images)||f.images.length>6)fail('VALIDATION','圖片過多');f.images.forEach(image)}if('image'in f)image(f.image);
   if(k==='plans'){if(!day(f.day))fail('VALIDATION','日期不正確');one(f.slot,slots);one(f.state,['pending','done','cancelled']);text(f.reason,500);if(f.state==='cancelled'&&!f.reason.trim())fail('VALIDATION','取消需要理由');if(f.start&&f.end&&f.end<f.start)fail('VALIDATION','結束時間不能早於開始時間（跨日請另建行程）');one(f.timezone,['','America/Vancouver','America/Edmonton','Asia/Taipei']);id(f.sourceId);if(f.sourceId&&!['exp','food','hotel'].some(t=>get(m,t,f.sourceId)&&!get(m,t,f.sourceId).deleted))fail('VALIDATION','來源已不存在')}
   if(k==='hotel'&&f.checkIn&&f.checkOut&&f.checkOut<f.checkIn)fail('VALIDATION','退房日期早於入住日期');
-  if(k==='todo'){one(f.priority,['高','中','低']);one(f.owner,['',...members]);if(f.due&&!date(f.due)&&f.due!=='出發前')fail('VALIDATION','請設定有效日期')}
+  if(k==='todo'){one(f.priority,['高','中','低']);one(f.owner,['','all',...members]);text(f.due,180)}
   if(k==='wardrobe'){one(f.owner,members);ids(f.borrowers,4);if(f.borrowers.some(x=>!members.includes(x)||x===f.owner))fail('VALIDATION','借穿人不正確');if(old&&old.owner!==f.owner)fail('FORBIDDEN','不能轉移衣物擁有者');if(!old&&f.owner!==actor)fail('FORBIDDEN','只能新增自己的衣物');if(old&&old.owner!==actor&&!internal){for(const key of keys.filter(x=>x!=='borrowers'))if(JSON.stringify(old[key])!==JSON.stringify(f[key]))fail('FORBIDDEN','只能編輯自己的衣物');if(old.borrowers.filter(x=>x!==actor).sort().join()!==f.borrowers.filter(x=>x!==actor).sort().join())fail('FORBIDDEN','只能修改自己的借穿狀態')}}
   if(k==='packing'){
    const category=typeof f.category==='string'?f.category.trim():'';
@@ -88,5 +88,5 @@ const CA_MODEL=(()=>{
  function undo(m,seq,opId,actor,now){const e=m.history.find(x=>x.seq===seq);if(!e||e.actor!==actor||e.undoOf||m.history.some(x=>x.undoOf===String(seq)))fail('FORBIDDEN','此操作無法撤銷');if(e.after.some(x=>get(m,x.kind,x.id)?.rev!==x.rev))fail('CONFLICT','此資料已有更新，無法安全撤銷');if(e.after.some(x=>x.kind==='files'))fail('VALIDATION','檔案上傳請在附件管理移除');return apply(m,{opId,undoOf:String(seq),edits:e.before.map((b,i)=>({kind:b.kind,id:b.id,baseRev:e.after[i].rev,...(!b.record||b.record.deleted?{remove:true}:{patch:fields(b.kind,b.record)})}))},actor,now,true)}
  function delta(m,since=0){const records={};for(const k of kinds)records[k]=Object.fromEntries(Object.entries(m.records[k]).filter(([i,r])=>since===-1||r.seq>since));return {seq:m.seq,records,events:m.history.filter(e=>e.seq>since).slice(-200).map(({before,after,...e})=>e),...(since===-1?{full:true}:{})}}
  function merge(m,d){const n=d.full||!m?fresh():clone(m);for(const k of kinds)Object.assign(n.records[k],d.records[k]||{});n.seq=d.seq;const ev=new Map(n.history.map(e=>[e.seq,e]));for(const e of d.events||[])ev.set(e.seq,e);n.history=[...ev.values()].sort((a,b)=>a.seq-b.seq).slice(-200);return n}
- return {kinds,members,packingCategoryLimit,packingCategories,packingCategory,clone,fresh,seed,active,get,fields,apply,undo,delta,merge,expenseCents,shares,totals,safeId,fail};
+ return {kinds,members,packingCategoryLimit,packingCategories,packingCategory,clone,fresh,seed,active,get,fields,validate,apply,undo,delta,merge,expenseCents,shares,totals,safeId,fail};
 })();
