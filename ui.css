@@ -214,6 +214,14 @@ body:not([data-access=locked]) .gate-scene { display: none; }
 #trip-photo-viewer[data-mode=zoom] .trip-photo-canvas { width: 200%; }
 #trip-photo-viewer:is([data-mode=width],[data-mode=zoom]) .trip-photo-image { width: 100%; height: auto; max-width: none; max-height: none; flex: none; }
 .trip-photo-error { display: none; align-self: center; margin: auto; color: var(--text-muted); font-size: 14px; }
+.ca-release-prompt { position: fixed; z-index: 45; left: 50%; bottom: calc(100px + env(safe-area-inset-bottom,0px)); transform: translateX(-50%); width: min(460px,calc(100% - 24px)); display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid #d4d4d8; border-radius: 16px; background: #fff; color: #18181b; box-shadow: 0 4px 20px #18181b1a; }
+.ca-release-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.ca-release-copy strong { font-size: 13px; line-height: 1.4; font-weight: 600; }
+.ca-release-help { font-size: 11px; line-height: 1.5; color: #52525b; }
+.ca-release-apply { flex: none; min-height: 40px; padding: 8px 12px; border: 0; border-radius: 10px; background: #18181b; color: #fff; font-size: 12px; white-space: nowrap; }
+.ca-release-apply:disabled { opacity: .55; cursor: wait; }
+.ca-release-dismiss { flex: none; width: 28px; height: 40px; padding: 0; border: 0; background: transparent; color: #52525b; font-size: 22px; }
+.ca-release-prompt button:focus-visible { outline: 2px solid #18181b; outline-offset: 3px; }
 #trip-photo-viewer.photo-failed .trip-photo-error { display: block; }
 @media (max-width: 420px) {
  .trip-photo-header { padding-inline: 12px; }
