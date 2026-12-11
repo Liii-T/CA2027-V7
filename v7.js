@@ -34,6 +34,7 @@ const V7=(()=>{
  let autoSyncTimer=null,lastSyncAttempt=0,viewsPending=false,metadataPending=false;
  let syncing=false,syncPromise=null,localSave=null,persistTail=Promise.resolve(),lastErrorCode='',busyRetries=0;
  let retryAt=0,refreshPending=false,lastSyncNotice='',lastSyncNoticeAt=0;
+ let retrySourceBaseline=null;
  let pendingUpload=null,detailSerial=0,fileCacheEpoch=0;
  let gateRefresh=null,loginCandidate=null;
  let activeUploads=0,pageUpdateTask=null,pageUpdatePaused=false,pageUpdateSerial=0;
@@ -253,7 +254,7 @@ const V7=(()=>{
   if(busy||!ownsPage()||access()!=='locked')return;
   const pin=$('v7-pin')?.value||'',keep=health?.pinRequired===false?true:$('v7-remember')?.checked;
   if(health?.pinRequired!==false&&!/^\d{6}$/.test(pin)){notice('請輸入 6 位數 PIN');return}
-  setBusy(true);let next,bootstrapUsed=false;const run=++epoch;
+  setBusy(true);retrySourceBaseline=null;let next,bootstrapUsed=false;const run=++epoch;
   try{
    if(loginCandidate&&(loginCandidate.member.id!==id||loginCandidate.expires<=Date.now()))clearLoginCandidate();
    next=loginCandidate||await CAApi.request('login',{member:id,pin,token:CAApi.token(),bootstrap:true});
@@ -294,7 +295,7 @@ const V7=(()=>{
   if(!document.querySelector('.modal-backdrop.open'))document.body.style.overflow='';
   if(wasInFront&&isMember())document.querySelector(settingsReturnSelector)?.focus({preventScroll:true});
  }
- async function resetPrivate(revoke=true,recovery=false){clearLoginCandidate();if(localSave)await localSave;if(!ownsPage())return;const old=session,pending=queue.length?{member:old?.member.id,queue:M.clone(queue)}:null;++epoch;syncPromise=null;syncing=false;stopAutoSync();lastSyncAttempt=0;viewsPending=false;metadataPending=false;pendingUpload=null;session=null;base=null;projected=null;meta=null;itinerary=null;queue=[];conflict='';seen=0;files.clear();previewFiles.clear();fileReads.clear();fileLinks.clear();fileCacheEpoch++;lastSync=0;lastError='';lastErrorCode='';busyRetries=0;retryAt=0;refreshPending=false;lastSyncNotice='';lastSyncNoticeAt=0;closeDetail();closeSettings();v7ClearViews();MEMBERS=[];MEMBER_AVATARS={};DAY_REGION_MAP={};tripStart='';currentUser='';setAccess('locked');await persistTail.catch(()=>{});if(!ownsPage())return;await privateWrite(()=>clearPrivateState(recovery&&pending?pending:null));if(old&&revoke&&CAApi.online)try{await CAApi.request('logout',{},old)}catch(_){} }
+ async function resetPrivate(revoke=true,recovery=false){clearLoginCandidate();if(localSave)await localSave;if(!ownsPage())return;const old=session,pending=queue.length?{member:old?.member.id,queue:M.clone(queue)}:null;++epoch;syncPromise=null;syncing=false;retrySourceBaseline=null;stopAutoSync();lastSyncAttempt=0;viewsPending=false;metadataPending=false;pendingUpload=null;session=null;base=null;projected=null;meta=null;itinerary=null;queue=[];conflict='';seen=0;files.clear();previewFiles.clear();fileReads.clear();fileLinks.clear();fileCacheEpoch++;lastSync=0;lastError='';lastErrorCode='';busyRetries=0;retryAt=0;refreshPending=false;lastSyncNotice='';lastSyncNoticeAt=0;closeDetail();closeSettings();v7ClearViews();MEMBERS=[];MEMBER_AVATARS={};DAY_REGION_MAP={};tripStart='';currentUser='';setAccess('locked');await persistTail.catch(()=>{});if(!ownsPage())return;await privateWrite(()=>clearPrivateState(recovery&&pending?pending:null));if(old&&revoke&&CAApi.online)try{await CAApi.request('logout',{},old)}catch(_){} }
  async function leave(){if(!ownsPage()||busy)return;if(queue.length){notice('有待同步變更，請先同步或在待同步管理中明確撤銷。');return}if(session&&!CAApi.online){notice('請連線後登出，才能撤銷伺服器登入憑證。');return}if(session&&!confirm('切換身分會清除私人離線資料，雲端資料不受影響。'))return;setBusy(true);try{await resetPrivate();renderGate()}finally{setBusy(false)}}
  async function enterGuest(){if(!ownsPage()||busy||session||access()!=='locked')return;const held=await CAStore.get('private:recovery');if(queue.length||held?.queue?.length){notice('請先處理待同步資料，再切換訪客。');return}setBusy(true);try{await resetPrivate();let p;try{p=await CAApi.request('public');await CAStore.put('public:content',p)}catch(e){if(!['OFFLINE','TRANSPORT'].includes(e.code))throw e;p=await CAStore.get('public:content');if(!p)throw e}setAccess('guest');$('v7-public-content').innerHTML=(p.items||[]).map(it=>`<article class="v7-public-card"><span class="tag">${H(it.category)}</span><h3>${H(it.title)}</h3><p>${H(it.description)}</p></article>`).join('')||'<div class="state-box">尚無公開旅遊資料。</div>'}catch(e){renderGate();notice(e.message)}finally{setBusy(false)}}
  function backToGate(){$('v7-public-content').replaceChildren();renderGate();if(CAApi.online)refreshGate()}
@@ -325,12 +326,26 @@ const V7=(()=>{
   }
   if(!CAApi.online){status();if(userRequested)syncNotice('目前離線，使用本機資料');return}
   const run=epoch;lastSyncAttempt=Date.now();syncing=true;status();stopAutoSync();
+  const read=async body=>{
+   const baseline=lastSync,request={...body};
+   if(!userRequested&&retrySourceBaseline!==null)request.retryAfterSourceSyncedAt=retrySourceBaseline;
+   try{
+    const reply=await CAApi.request('sync',request,session);
+    if(run===epoch&&ownsPage()&&reply.refreshPending!==true)retrySourceBaseline=null;
+    return reply;
+   }catch(error){
+    // A fetch timeout does not stop Apps Script. A later automatic retry can
+    // accept its verified completion, even after the ordinary cache window.
+    if(run===epoch&&ownsPage()&&error.code==='TIMEOUT')retrySourceBaseline??=baseline;
+    throw error;
+   }
+  };
   syncPromise=(async()=>{
    try{
     // Mutate already reads current Sheet values and validates revisions. Sending a
     // second full sync first only adds latency to every edit.
     if(!queue.length||conflict){
-     const d=await CAApi.request('sync',{since:base.seq,refresh:userRequested},session);
+     const d=await read({since:base.seq,refresh:userRequested});
      if(localSave)await localSave;
      if(run!==epoch||!ownsPage())return;
      merge(d);
@@ -346,7 +361,7 @@ const V7=(()=>{
       if(e.code==='CONFLICT'){
        // Keep the queued edit and fetch the version it conflicted with. Never
        // overwrite a collaborator's change automatically.
-       const d=await CAApi.request('sync',{since:base.seq},session);
+       const d=await read({since:base.seq});
        if(localSave)await localSave;
        if(run!==epoch||!ownsPage())return;
        merge(d);conflict=e.message;conflictIndex=0;break;
@@ -581,7 +596,7 @@ const V7=(()=>{
   // A resumed page must not expose its previous account while IndexedDB loads.
   session=null;base=null;projected=null;meta=null;itinerary=null;queue=[];conflict='';conflictIndex=-1;files.clear();
   await CAStore.ready();health=await CAStore.get('public:health');const p=await CAStore.get('private:state');if(!ownsPage())return;
-  retryAt=0;lastError='';lastErrorCode='';busyRetries=0;
+  retryAt=0;retrySourceBaseline=null;lastError='';lastErrorCode='';busyRetries=0;
   if(!CAApi.demo&&p?.session?.expires>Date.now()&&p.base&&p.meta){
    ({session,base,meta,itinerary,queue,seen,lastSync}=p);lowData=p.lowData===true;refreshPending=p.refreshPending===true;queue=queue||[];remember=true;project();
    for(const k of await CAStore.keys())if(String(k).startsWith('private:file:')){const f=await CAStore.get(k);if(f?.blob instanceof Blob)files.set(String(k).slice(13),f)}
@@ -596,7 +611,7 @@ const V7=(()=>{
  }
 
  function checkSession(){if(!ownsPage()||busy)return;if(session&&session.expires<=Date.now()){resetPrivate(false,true).then(renderGate);return}status();if(canAutoSync()){if(viewsPending&&!interactionActive())updateViews();sync(false)}scheduleAutoSync()}
- window.CAOwner?.setLifecycle({beforeRelease:async()=>{clearLoginCandidate();gateRefresh=null;stopAutoSync();if(localSave)await localSave;await persistTail.catch(()=>{});++epoch;syncPromise=null;syncing=false;busy=false;lastSyncAttempt=0;viewsPending=false;metadataPending=false;pendingUpload=null;closeDetail();closeSettings();previewFiles.clear();fileReads.clear();fileLinks.clear();fileCacheEpoch++},onResume:init});
+ window.CAOwner?.setLifecycle({beforeRelease:async()=>{clearLoginCandidate();gateRefresh=null;stopAutoSync();if(localSave)await localSave;await persistTail.catch(()=>{});++epoch;syncPromise=null;syncing=false;retrySourceBaseline=null;busy=false;lastSyncAttempt=0;viewsPending=false;metadataPending=false;pendingUpload=null;closeDetail();closeSettings();previewFiles.clear();fileReads.clear();fileLinks.clear();fileCacheEpoch++},onResume:init});
  window.addEventListener('online',connectionChanged);window.addEventListener('offline',connectionChanged);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAutoSync();else checkSession()});window.addEventListener('pageshow',checkSession);window.addEventListener('pagehide',stopAutoSync);
  return {readOnly:false,preparePageUpdate,cancelPageUpdate,refreshViews:updateViews,isMember,memberId,memberAvatar,label,data,meta:()=>meta,itinerary:()=>itinerary,uid,edit,submit,init,renderGate,refreshGate,selectMember,login,enterGuest,backToGate,logout:leave,openSettings,closeSettings,openActivity,backSettings,settingsBackOrClose,closeDetail,sync,hasTicket,toggleTicket,previewTicket,ticketOriginalUrl,openTicketOriginal,downloadAll,fileSaved,toggleFile,previewFile,upload,clearFiles,discardLast,resolveConflict,undo,markRead,toggleLowData,readOnlyNotice:()=>notice('請先登入'),get busy(){return busy},get syncing(){return syncing}};
 })();
