@@ -426,7 +426,7 @@
                  <button class="it-card-content" title="編輯行程" onclick="openEditSheet('${selectedDayKey}', ${it.idx})"><span class="edit-action-label">編輯行程：</span><span class="it-card-main">
                   <span class="it-card-title" style="display:block">${getSourceIcon(it.source, it.title)}${esc(it.title)}</span>
                  </span></button>
-                 <div class="plan-card-menu">${it.editor?`<span class="it-editor-pill" title="最後編輯者：${esc(it.editor)}" aria-label="最後編輯者：${esc(it.editor)}">${esc(it.editor)}</span>`:''}${cardMenuButton('plans',it.id,it.title)}</div>
+                 <div class="plan-card-menu">${cardMenuButton('plans',it.id,it.title)}</div>
                 </div><div class="plan-card-detail">${renderPlanThumbnail(it)}<div class="plan-detail-copy">
                  ${it.state==='done'?'<span class="plan-done">✓ 已完成</span>':it.state==='cancelled'?'<span class="plan-cancel-label">已取消</span>':''}
                  ${it.meta ? `<span class="it-card-meta" style="display:block">${esc(it.meta)}</span>` : ''}${it.state==='cancelled'?`<span class="plan-reason">取消原因：${esc(it.reason)}</span>`:''}

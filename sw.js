@@ -1,5 +1,5 @@
 /* Only static shell assets; never cache authenticated HTTP responses. */
-const RELEASE='20261211-header-glass-14';
+const RELEASE='20261211-editor-menu-15';
 const CACHE_PREFIX='ca2027-v76-shell-';
 const CACHE=CACHE_PREFIX+RELEASE;
 const FILES=['./','./index.html','./config.js','./api.js','./session-owner.js','./transport.js','./model.js','./travel.js','./app.js','./v7.js','./release.js','./design-system.css','./v7.css','./ui.css','./interactions.js','./manifest.json','./assets/apple-touch-icon.png','./assets/icon-192.png','./assets/icon-512.png'];

@@ -1,6 +1,6 @@
 /* App-shell updates are downloaded early; only an explicit user action reloads. */
 (()=>{
- const RELEASE='20261211-header-glass-14',CHECK_INTERVAL=60000;
+ const RELEASE='20261211-editor-menu-15',CHECK_INTERVAL=60000;
  window.CAUpdates=Object.freeze({release:RELEASE});
  if(window.CA_CONFIG?.mode==='demo'||!window.isSecureContext||!('serviceWorker'in navigator))return;
  const service=navigator.serviceWorker,watched=new WeakSet();

@@ -102,6 +102,25 @@ const CardActions = (() => {
     return items;
   }
 
+  function planEditSummary(record) {
+    const members = V7.meta()?.members || [];
+    const member = value => members.find(person => person.id === value || person.label === value);
+    // A record sequence identifies its latest mutation, including multi-record
+    // operations. Never substitute the time at which a Sheet change was polled.
+    const event = record.seq > 0 ? V7.data().history?.find(item => item.seq === record.seq) : null;
+    if (event?.source === 'sheet' || event?.actor === 'sheet') return 'Google Sheet 更新';
+    const person = member(event ? event.actor : record.editor);
+    if (!person) return '';
+    if (!event || typeof event.time !== 'number' || !Number.isFinite(event.time) || event.time <= 0) return person.label;
+    const when = new Date(event.time), now = new Date();
+    if (Number.isNaN(when.getTime())) return person.label;
+    const sameDay = (a,b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+    const yesterday = new Date(now.getFullYear(),now.getMonth(),now.getDate()-1);
+    const date = sameDay(when,now) ? '今天' : sameDay(when,yesterday) ? '昨天' : `${when.getFullYear() === now.getFullYear() ? '' : when.getFullYear()+'/'}${when.getMonth()+1}/${when.getDate()}`;
+    const time = `${String(when.getHours()).padStart(2,'0')}:${String(when.getMinutes()).padStart(2,'0')}`;
+    return `${person.label} · ${date} ${time} 編輯`;
+  }
+
   function open(button) {
     if (button === opener) { closeMenu(true); return; }
     close();
@@ -118,6 +137,15 @@ const CardActions = (() => {
     popup.innerHTML = itemsFor(kind,record).map(item =>
       `${item.groupStart ? '<div class="record-popup-heading" role="presentation">我的旅伴意願</div>' : ''}<button type="button" role="${item.vote ? 'menuitemcheckbox' : 'menuitem'}" ${item.vote ? `aria-checked="${item.selected}"` : ''} class="record-popup-item${item.danger ? ' danger' : ''}${item.selected ? ' selected' : ''}" data-record-action="${item.action}" data-record-kind="${esc(kind)}" data-record-id="${esc(id)}" ${item.disabled ? 'disabled' : ''}>${item.emoji ? `<span class="record-popup-emoji" aria-hidden="true">${item.emoji}</span>` : recordActionIcon(item.icon)}<span>${item.label}</span>${item.selected ? '<span class="record-popup-current">已選</span>' : ''}</button>`
     ).join('');
+    const summary = kind === 'plans' ? planEditSummary(record) : '';
+    if (summary) {
+      const footer = document.createElement('div');
+      footer.className = 'record-popup-footer';
+      footer.id = 'record-action-summary';
+      footer.textContent = summary;
+      popup.append(footer);
+      popup.setAttribute('aria-describedby',footer.id);
+    }
     document.body.append(popup);
     button.setAttribute('aria-expanded','true');
     const rect = button.getBoundingClientRect();

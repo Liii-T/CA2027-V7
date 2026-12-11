@@ -29,7 +29,6 @@ body .form-head h2, body .v7-gate h1 { font-size: 16px; letter-spacing: -.02em; 
 .it-card { position: relative; }
 .plan-card-heading { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 6px; }
 .plan-card-menu { display: flex; align-items: center; gap: 4px; }
-.plan-card-menu .it-editor-pill { max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
 .plan-card-menu > .record-menu-button { width: 40px; height: 40px; }
 .it-card .plan-card-tools > .drag-handle { width: 40px; flex: 1; min-height: 44px; border-radius: 0 0 0 12px; }
 .plan-card-heading > .it-card-content { width: 100%; min-width: 0; padding: 8px 0; min-height: 40px; align-items: flex-start; }
@@ -106,6 +105,7 @@ body .form-head h2, body .v7-gate h1 { font-size: 16px; letter-spacing: -.02em; 
 .record-popup-item.danger { color: var(--danger); }
 .record-popup-item .ui-icon { width: 18px; height: 18px; }
 .record-popup-heading { margin: 5px 7px 2px; padding: 10px 5px 4px; border-top: 1px solid var(--line); font-size: 11px; color: var(--text-muted); }
+.record-popup-footer { margin: 5px 7px 2px; padding: 9px 5px 4px; border-top: 1px solid var(--line); color: var(--text-muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; cursor: default; }
 .record-popup-emoji { width: 18px; text-align: center; font-size: 17px; line-height: 1; }
 .record-popup-item.selected { background: var(--bg); font-weight: 650; }
 .record-popup-current { margin-left: auto; font-size: 11px; color: var(--text-sub); }
@@ -188,7 +188,6 @@ body:not([data-access=locked]) .gate-scene { display: none; }
   .v7-gate .v7-avatars { gap: 10px; }
   .v7-clock { gap: 10px; }
   .v7-clock strong { font-size: 18px; }
-  .plan-card-menu .it-editor-pill { max-width: 40px; }
   .trip-detail-actions { grid-template-columns: 44px minmax(0,1fr); }
   .trip-detail-actions .submit-btn { grid-column: 1 / -1; }
 }
