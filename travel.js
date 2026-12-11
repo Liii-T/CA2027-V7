@@ -20,14 +20,27 @@ const dayOpts=()=>Object.keys(DAY_REGION_MAP).map(d=>[d,d+' · '+fixedItineraryD
 const ticketOpts=()=>active('tickets').map(t=>[t.id,t.title]);
 const getv=(f,k)=>String(f.get(k)||'').trim();
 const getn=(f,k)=>Number(f.get(k)||0);
-let editorSerial=0,editorAction=null;
-function closeEditor(){editorSerial++;editorAction=null;const el=$v('v7-editor');el?.classList.remove('open');if($v('v7-editor-form')){$v('v7-editor-form').oninput=null;$v('v7-editor-form').onsubmit=null;$v('v7-editor-form').replaceChildren();}$v('v7-editor-error').textContent='';document.body.style.overflow=''}
+let editorSerial=0,editorAction=null,editorBaseline=null;
+function editorFieldSnapshot(form){
+ return JSON.stringify([...form.querySelectorAll('input,textarea,select')].filter(field=>!['button','submit','reset','image'].includes(field.type)).map(field=>({
+  name:field.name,id:field.id,type:field.type,value:field.value,
+  ...(['checkbox','radio'].includes(field.type)?{checked:field.checked}:{}),
+  ...(field.tagName==='SELECT'?{selected:[...field.selectedOptions].map(option=>option.value)}:{}),
+  ...(field.type==='file'?{files:[...field.files].map(file=>({name:file.name,type:file.type,size:file.size,lastModified:file.lastModified}))}:{})
+ })));
+}
+function editorHasUnsavedChanges(){
+ const form=$v('v7-editor-form');
+ return !!(editorBaseline!==null&&$v('v7-editor')?.classList.contains('open')&&form&&editorFieldSnapshot(form)!==editorBaseline);
+}
+function closeEditor(){editorSerial++;editorAction=null;editorBaseline=null;const el=$v('v7-editor');el?.classList.remove('open');if($v('v7-editor-form')){$v('v7-editor-form').oninput=null;$v('v7-editor-form').onsubmit=null;$v('v7-editor-form').replaceChildren();}$v('v7-editor-error').textContent='';document.body.style.overflow=''}
 function editor(title,body,save=null,actionLabel='儲存',after=null){
  if(!V7.isMember())return;
  closeEditor();V7.closeDetail();
  const serial=editorSerial,form=$v('v7-editor-form'),button=$v('v7-editor-save');
  let saving=false;
  editorAction=save;$v('v7-editor-title').textContent=title;form.innerHTML=body;
+ editorBaseline=editorFieldSnapshot(form);
  button.hidden=!save;button.disabled=false;button.textContent=actionLabel;
  button.removeAttribute('aria-busy');button.classList.remove('cancel-confirm');
  $v('v7-editor-error').textContent='';$v('v7-editor').classList.add('open');document.body.style.overflow='hidden';
@@ -93,24 +106,16 @@ function renderClocks(now=new Date()){
  const pacific=effectiveTravelZone('America/Vancouver',now)===permanentPacificZone ? permanentPacificClock : vancouverClock;
  el.innerHTML=cell('溫哥華',pacific)+cell('台灣',taiwanClock);
 }
-// The current badge is derived from local travel time; no writes or network calls.
-function autoCurrentPlan(day,now=new Date(),plans=plannerMap[day]||[]){
- const date=fixedItineraryDate(day);if(!date)return '';
- const minute=t=>{const m=/^([01]\d|2[0-3]):([0-5]\d)$/.exec(t||'');return m?+m[1]*60+ +m[2]:null};
- const local=new Map();const scheduled=plans.filter(p=>p.state!=='cancelled'&&minute(p.start)!==null).map(p=>{
-  const zone=p.timezone||zoneFor(day);if(!local.has(zone)){const parts=new Intl.DateTimeFormat('en-GB',{timeZone:effectiveTravelZone(zone,now),hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);local.set(zone,{date:localDate(zone,now),minute:Number(parts.find(x=>x.type==='hour').value)*60+Number(parts.find(x=>x.type==='minute').value)})}
-  const l=local.get(zone),start=minute(p.start),end=minute(p.end);return {p,zone,l,start,end,delta:start-l.minute};
- }).filter(x=>x.l.date===date);
- const live=scheduled.filter(x=>{if(x.p.state!=='pending'||x.delta>0)return false;const next=scheduled.filter(y=>y.zone===x.zone&&y.start>x.start).sort((a,b)=>a.start-b.start)[0];const end=x.end??next?.start??1440;return x.l.minute<end});
- live.sort((a,b)=>b.delta-a.delta||a.p.order-b.p.order||a.p.id.localeCompare(b.p.id));return live[0]?.p.id||'';
-}
+// Legacy start/end values remain in the model, but no longer determine the
+// current itinerary or constrain the user's morning/afternoon/evening ordering.
+function autoCurrentPlan(){return ''}
 function refreshCurrentPlan(now=new Date()){if(!V7.isMember()||currentTab!=='itinerary')return;const id=autoCurrentPlan(selectedDayKey,now);document.querySelectorAll('.it-card[data-plan-id]').forEach(card=>{const badge=card.querySelector('.plan-auto-current'),on=!!badge&&card.dataset.planId===id;card.classList.toggle('plan-current',on);if(badge)badge.hidden=!on})}
 function refreshTravelTime(){renderClocks();refreshCurrentPlan()}
 setInterval(refreshTravelTime,30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshTravelTime()});window.addEventListener('pageshow',refreshTravelTime);
 function selectCalendarDay(dayKey){selectedDayKey=dayKey;renderItinerary();renderClocks()}
 function v7ClearViews(){if(planDrag)finishPlanDrag(null,true);closeEditor();for(const k of Object.keys(cache))delete cache[k];plannerMap={};document.querySelectorAll('.modal-backdrop,.sheet-backdrop').forEach(el=>el.classList.remove('open'));for(const id of ['app','top-panel','filters','global-user-name','global-user-avatar','v7-settings-body','v7-detail-body','toast','v7-status','v7-public-content'])$v(id)?.replaceChildren();$v('toast')?.classList.remove('show');document.body.style.overflow=''}
-function v7Activate(meta,member,keepTab=false){v7ClearViews();MEMBERS=meta.members.map(x=>x.label);MEMBER_AVATARS=Object.fromEntries(meta.members.map(x=>[x.label,x.settingsAvatar||x.avatar||'']));DAY_REGION_MAP=meta.days||{};tripStart=meta.startDate;currentUser=member.label;hasPickedIdentity=true;if(!keepTab){currentTab='itinerary';selectedDayKey=todayDay()||(localDate('Asia/Taipei')>fixedItineraryDate('Day13')?'Day13':'Day1')}document.querySelector('.brand-copy span').textContent='四人旅行管理';updatePageChrome();renderMemberPills();refreshModelViews()}
+function v7Activate(meta,member,keepTab=false){v7ClearViews();MEMBERS=meta.members.map(x=>x.label);MEMBER_AVATARS=Object.fromEntries(meta.members.map(x=>[x.label,x.settingsAvatar||x.avatar||'']));DAY_REGION_MAP=meta.days||{};tripStart=meta.startDate;currentUser=member.label;hasPickedIdentity=true;if(!keepTab){currentTab='itinerary';selectedDayKey=todayDay()||(localDate('Asia/Taipei')>fixedItineraryDate('Day13')?'Day13':'Day1')}document.querySelector('.brand-copy span').textContent='2/24 - 3/8';updatePageChrome();renderMemberPills();refreshModelViews()}
 function refreshModelViews(){if(!V7.isMember())return;const m=V7.data();plannerMap=Object.fromEntries(Object.keys(DAY_REGION_MAP).map(d=>[d,active('plans').filter(p=>p.day===d).sort((a,b)=>['早','午','晚'].indexOf(a.slot)-['早','午','晚'].indexOf(b.slot)||a.order-b.order||a.id.localeCompare(b.id)).map(p=>({...p,editor:mLabel(p.editor)==='—'?p.editor||'':mLabel(p.editor)}))]));cache.itinerary=parseItinerary(V7.itinerary());for(const k of ['exp','food','hotel'])cache[k]={items:active(k).map((r,i)=>({...r,rowIndex:i+1,regionShort:r.region,region:'📍 區域：'+r.region}))};cache.todo={items:active('todo').map((r,i)=>({...r,rowIndex:i+1,ownerId:r.owner,owner:r.owner?mLabel(r.owner):'',linkText:'開啟連結'}))};cache.wardrobe=active('wardrobe').map(r=>({...r,owner:mLabel(r.owner),borrowers:r.borrowers.map(mLabel)}));cache.tickets=active('tickets').map(r=>({...r,uploader:mLabel(r.uploader),offlineFile:!!r.fileId,fileSize:rec('files',r.fileId)?.size||0,fileRevision:rec('files',r.fileId)?.fileRevision||''}));const stats=M.totals(m);cache.expenses={memberStats:Object.fromEntries(M.members.map(id=>[mLabel(id),{spent:stats.s[id].spent/100,settle:stats.s[id].settle/100}])),items:active('expenses').map((r,i)=>({...r,rowIndex:i+1,cad:r.currency==='CAD'?r.amount:0,twd:M.expenseCents(r)/100,payer:mLabel(r.payer),split:Object.keys(r.shares).map(mLabel).join('、'),attachments:r.fileIds}))};renderCurrentTab();renderClocks()}
 function loadTab(){refreshModelViews()}
 function navigateTo(address){if(!String(address||'').trim()){showToast('尚未設定地址');return}window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address),'_blank','noopener,noreferrer')}
@@ -132,10 +137,10 @@ function editPlan(id,preset={},copy=false){
  const picker=`<div class="plan-source-field" ${selected?'':'hidden'}><input type="hidden" name="sourceId" value="${esc(d.sourceId)}"><small class="plan-source-label" ${selected?'':'hidden'}>${selected?'已綁定：'+esc(selected.label):''}</small><div id="plan-source-menu" class="plan-source-menu" hidden><button type="button" data-source="">手動輸入</button>${sources.map(x=>`<button type="button" data-source="${esc(x.id)}">${esc(x.label)}</button>`).join('')||'<small>尚無已勾選的規劃項目</small>'}</div></div>`;
  const tickets=`<div class="plan-ticket-field"><button type="button" class="sheet-btn-sec plan-ticket-toggle" aria-expanded="false" aria-controls="plan-ticket-options">${d.ticketIds.length?'憑證 '+d.ticketIds.length+' 份':'＋ 加入憑證'}</button><div id="plan-ticket-options" hidden>${multiField('ticketIds','選擇憑證',ticketOpts(),d.ticketIds)}</div></div>`;
  const title=copy?'複製行程':old?'編輯行程':'新增行程';
- const html=nameField+picker+(pickDay?selectField('day','導入日期',d.day,dayOpts()):'')+segmentedField('slot','主要時段',d.slot,[['早','早'],['午','中'],['晚','晚']])+row2(textField('start','開始時間',d.start,{type:'time'}),textField('end','結束時間',d.end,{type:'time'}))+textField('address','地址／導航目的地',d.address)+textField('meta','詳細備註',d.meta,{area:true})+tickets+(d.state==='cancelled'?`<div class="v7-note">已取消 · ${esc(d.reason)}（可於行程卡片恢復）</div>`:d.state==='done'?'<div class="v7-note">✓ 已完成（可於行程卡片切換）</div>':'')+(!copy&&old?deleteButton('plans',old):'');
+ const html=nameField+picker+(pickDay?selectField('day','導入日期',d.day,dayOpts()):'')+segmentedField('slot','主要時段',d.slot,[['早','早'],['午','中'],['晚','晚']])+textField('address','地址／導航目的地',d.address)+textField('meta','詳細備註',d.meta,{area:true,placeholder:'交通方式、注意事項，或需要補充的時間'})+tickets+(d.state==='cancelled'?`<div class="v7-note">已取消 · ${esc(d.reason)}（可於行程卡片恢復）</div>`:d.state==='done'?'<div class="v7-note">✓ 已完成（可於行程卡片切換）</div>':'')+(!copy&&old?deleteButton('plans',old):'');
  const form=editor(title,html,async f=>{
   const day=pickDay?getv(f,'day'):d.day,slot=getv(f,'slot'),src=getv(f,'sourceId'),sKind=['exp','food','hotel'].find(k=>rec(k,src));
-  const r={...d,day,slot,title:getv(f,'title'),meta:getv(f,'meta'),source:src?kindLabel(sKind):old?.sourceId?'自訂':d.source,sourceId:src,address:getv(f,'address'),start:getv(f,'start'),end:getv(f,'end'),timezone:d.timezone,state:d.state,reason:d.state==='cancelled'?d.reason:'',ticketIds:f.getAll('ticketIds')};
+  const r={...d,day,slot,title:getv(f,'title'),meta:getv(f,'meta'),source:src?kindLabel(sKind):old?.sourceId?'自訂':d.source,sourceId:src,address:getv(f,'address'),timezone:d.timezone,state:d.state,reason:d.state==='cancelled'?d.reason:'',ticketIds:f.getAll('ticketIds')};
   if(copy||!old||day!==old.day||slot!==old.slot)r.order=planDefaults(day,slot).order;
   const target=copy||!old?newId('plan'):old.id;
   const edits=[editRec('plans',copy?null:old,r,target)];selectedDayKey=day;await V7.submit(edits)
@@ -150,10 +155,10 @@ function editPlan(id,preset={},copy=false){
  ticketOptions.addEventListener('change',()=>{const count=ticketOptions.querySelectorAll('input:checked').length;ticketToggle.textContent=count?'憑證 '+count+' 份':'＋ 加入憑證'});
 }
 function quickPlanStatus(id){const r=rec('plans',id);if(!r||r.state==='cancelled')return;doEdits([editRec('plans',r,{state:r.state==='done'?'pending':'done',reason:''})])}
-function cancelPlan(id){const r=rec('plans',id);if(!r||r.state==='cancelled')return;editor('取消行程',`<div class="plan-cancel-context"><strong>${esc(r.title)}</strong><small>${esc(fixedItineraryDate(r.day))}${r.start?' · '+esc(r.start):''}</small></div>`+textField('reason','取消理由','',{area:true,required:true,placeholder:'例如：天候不佳'}),async f=>{const reason=getv(f,'reason');if(!reason)throw Error('請輸入取消理由');if(reason.length>500)throw Error('取消理由最多 500 字');await V7.submit([editRec('plans',r,{state:'cancelled',reason})])},'確認取消行程');const input=$v('vf-reason');if(input){input.maxLength=500;input.placeholder='例如：天候不佳、臨時更改行程'}$v('v7-editor-save')?.classList.add('cancel-confirm')}
+function cancelPlan(id){const r=rec('plans',id);if(!r||r.state==='cancelled')return;editor('取消行程',`<div class="plan-cancel-context"><strong>${esc(r.title)}</strong><small>${esc(fixedItineraryDate(r.day))} · ${esc(r.slot)}</small></div>`+textField('reason','取消理由','',{area:true,required:true,placeholder:'例如：天候不佳'}),async f=>{const reason=getv(f,'reason');if(!reason)throw Error('請輸入取消理由');if(reason.length>500)throw Error('取消理由最多 500 字');await V7.submit([editRec('plans',r,{state:'cancelled',reason})])},'確認取消行程');const input=$v('vf-reason');if(input){input.maxLength=500;input.placeholder='例如：天候不佳、臨時更改行程'}$v('v7-editor-save')?.classList.add('cancel-confirm')}
 function restorePlan(id){const r=rec('plans',id);if(!r||r.state!=='cancelled'||!confirm('恢復為未開始的行程？'))return;doEdits([editRec('plans',r,{state:'pending',reason:''})])}
-function movePlan(id,delta){const r=rec('plans',id);if(!r)return;const list=plannerMap[r.day].filter(p=>p.slot===r.slot);const i=list.findIndex(p=>p.id===id),j=i+delta;if(j<0||j>=list.length)return;[list[i],list[j]]=[list[j],list[i]];if(list.some((p,n)=>n>0&&p.start&&list[n-1].start&&p.start<list[n-1].start)&&!confirm('排序與詳細時間可能不一致；保留原時間並使用手動排序？'))return;doEdits(list.map((p,n)=>editRec('plans',rec('plans',p.id),{order:n})),closeEditor)}
-function applyPlanDrop(d){const list=plannerMap[d.day]||[],item=list[d.idx];if(!item||!d.target)return;const next=['早','午','晚'].flatMap(slot=>{const entries=list.map((it,idx)=>({it,idx})).filter(x=>x.idx!==d.idx&&x.it.slot===slot);if(slot===d.target.slot){let at=d.target.before===null?entries.length:entries.findIndex(x=>x.idx===d.target.before);if(at<0)at=entries.length;entries.splice(at,0,{it:{...item,slot},idx:d.idx})}return entries.map((x,n)=>({...x.it,order:n}))});if(item.start&&(item.slot!==d.target.slot||next.some((p,i)=>i>0&&p.slot===next[i-1].slot&&p.start&&next[i-1].start&&p.start<next[i-1].start))&&!confirm('此拖曳可能與已設定時間不一致。保留原時間並更新手動排序？'))return;const edits=next.filter(p=>{const old=rec('plans',p.id);return old.slot!==p.slot||old.order!==p.order}).map(p=>editRec('plans',rec('plans',p.id),{slot:p.slot,order:p.order}));if(edits.length)doEdits(edits)}
+function movePlan(id,delta){const r=rec('plans',id);if(!r)return;const list=plannerMap[r.day].filter(p=>p.slot===r.slot);const i=list.findIndex(p=>p.id===id),j=i+delta;if(j<0||j>=list.length)return;[list[i],list[j]]=[list[j],list[i]];doEdits(list.map((p,n)=>editRec('plans',rec('plans',p.id),{order:n})),closeEditor)}
+function applyPlanDrop(d){const list=plannerMap[d.day]||[],item=list[d.idx];if(!item||!d.target)return;const next=['早','午','晚'].flatMap(slot=>{const entries=list.map((it,idx)=>({it,idx})).filter(x=>x.idx!==d.idx&&x.it.slot===slot);if(slot===d.target.slot){let at=d.target.before===null?entries.length:entries.findIndex(x=>x.idx===d.target.before);if(at<0)at=entries.length;entries.splice(at,0,{it:{...item,slot},idx:d.idx})}return entries.map((x,n)=>({...x.it,order:n}))});const edits=next.filter(p=>{const old=rec('plans',p.id);return old.slot!==p.slot||old.order!==p.order}).map(p=>editRec('plans',rec('plans',p.id),{slot:p.slot,order:p.order}));if(edits.length)doEdits(edits)}
 function editTicket(id){const old=id?rec('tickets',id):null,d=old||{title:'',category:'✈️ 機票',date:'',bookingCode:'',note:'',uploader:V7.memberId(),fileId:'',createdAt:localDate()};editor(old?'編輯憑證':'新增憑證',selectField('category','類別',d.category,['✈️ 機票','🏨 住宿','🚅 交通','🎟️ 門票','🛡️ 保險','📄 其他'])+textField('title','憑證名稱',d.title,{required:true})+textField('date','日期',d.date,{type:'date'})+textField('bookingCode','訂位代號／訂單編號',d.bookingCode)+textField('note','備註／座位',d.note,{area:true})+'<div class="v7-note">保存後可在附件管理上傳 PDF 或圖片，檔案不會公開分享。</div>'+deleteButton('tickets',old),async f=>{const target=old?.id||newId('ticket');await V7.submit([editRec('tickets',old,{...M.fields('tickets',d),category:getv(f,'category'),title:getv(f,'title'),date:getv(f,'date'),bookingCode:getv(f,'bookingCode'),note:getv(f,'note')},target)]);return target},'儲存憑證',target=>manageFiles('tickets',target))}
 function bindTicket(id){const r=rec('tickets',id);if(!r)return;const all=active('plans'),opts=all.map(p=>[p.id,p.day+' · '+p.slot+' '+p.title]);editor('綁定行程 · '+r.title,multiField('plans','可選擇多筆行程',opts,all.filter(p=>p.ticketIds.includes(id)).map(p=>p.id)),async f=>{const chosen=f.getAll('plans');const edits=all.filter(p=>p.ticketIds.includes(id)!==chosen.includes(p.id)).map(p=>editRec('plans',p,{ticketIds:chosen.includes(p.id)?[...p.ticketIds,id]:p.ticketIds.filter(x=>x!==id)}));if(edits.length)await V7.submit(edits)},'保存關聯')}
 function segmentedField(name,label,value,options){
@@ -224,6 +229,23 @@ function editTrip(kind,id){
 }
 function onToggleTrip(idx){const r=cache[currentTab]?.items[idx];if(r)doEdits([editRec(currentTab,rec(currentTab,r.id),{checked:!r.checked})])}
 function openTripLightbox(idx){const r=cache[currentTab]?.items[idx];if(r)showTripDetail(currentTab,r.id)}
+function tripPhotoSources(kind,record){
+ const sources=kind==='wardrobe'?[record?.image]:record?.images;
+ return (Array.isArray(sources)?sources:[]).filter(src=>typeof src==='string'&&(/^https:\/\/[^\s<>"']+$/.test(src)||/^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[a-zA-Z0-9+/=]+$/.test(src)));
+}
+function planSourcePhoto(plan){
+ if(!plan||plan.deleted||!plan.sourceId)return null;
+ for(const kind of ['exp','food','hotel']){
+  const source=rec(kind,plan.sourceId);if(!source||source.deleted)continue;
+  const image=tripPhotoSources(kind,source)[0];
+  return image?{kind,id:source.id,name:source.name,image}:null;
+ }
+ return null;
+}
+function openPlanPhoto(id,opener){
+ const photo=planSourcePhoto(rec('plans',id));
+ if(photo)TripPhotos.open(photo.kind,photo.id,0,opener,{firstOnly:true});
+}
 const TripPhotos=(()=>{
  let state=null;
  const icon=paths=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
@@ -266,12 +288,12 @@ const TripPhotos=(()=>{
   if(restoreFocus&&previous.opener?.isConnected)previous.opener.focus({preventScroll:true});
   if(document.body.dataset.access==='member')window.scrollTo(previous.scrollX,previous.scrollY);
  }
- function open(kind,id,index=0,opener=document.activeElement){
+ function open(kind,id,index=0,opener=document.activeElement,options={}){
   if(!['exp','food','hotel','wardrobe'].includes(kind))return;
   const record=rec(kind,id);
   if(!record||record.deleted)return;
   // Images come from the validated record, never from an arbitrary HTML URL.
-  const images=(kind==='wardrobe'?[record.image]:record.images).filter(src=>typeof src==='string'&&(/^https:\/\/[^\s<>"']+$/.test(src)||/^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[a-zA-Z0-9+/=]+$/.test(src)));
+  const images=tripPhotoSources(kind,record).slice(0,options.firstOnly?1:undefined);
   if(!images.length)return;
   close(false);if(typeof CardActions!=='undefined')CardActions.close();
   const viewer=document.createElement('div');viewer.id='trip-photo-viewer';viewer.className='modal-backdrop open';
@@ -443,7 +465,7 @@ function choosePackingClothing(button,id){
  const form=button.closest('form'),clothing=rec('wardrobe',id);
  form.elements.clothingId.value=id;
  if(clothing)form.elements.title.value=clothing.name;
- if(form.dataset.categoryChosen!=='true')form.elements.category.value=clothing?'衣物':'雜物';
+ if(form.dataset.categoryChosen!=='true'&&clothing)form.elements.category.value='衣物';
  updatePackingCategory(form);
  const picker=button.closest('.form-picker');
  picker.querySelector('.form-picker-value').textContent=clothing?'已選 '+clothing.name:'從共享衣櫥選擇';
@@ -455,7 +477,7 @@ function editPacking(id){
  const old=id?rec('packing',id):null;
  if(old&&(old.deleted||old.owner!==V7.memberId()))return;
  const clothes=active('wardrobe').filter(item=>item.owner===V7.memberId()||item.borrowers.includes(V7.memberId()));
- const record=old||{title:'',category:'雜物',owner:V7.memberId(),packed:false,clothingId:''};
+ const record=old||{title:'',category:'衣物',owner:V7.memberId(),packed:false,clothingId:''};
  const category=M.packingCategory(record),custom=!M.packingCategories.includes(category);
  const selectedClothing=rec('wardrobe',record.clothingId);
  const body=textField('title','名稱',record.title,{required:true})

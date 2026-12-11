@@ -225,9 +225,9 @@
         <section class="wardrobe-bar ticket-summary">
           <div>
             <div style="font-size:15px;font-weight:700;">🎫 機票與訂票憑證夾</div>
-            <div class="ticket-summary-note">已收錄 ${items.length} 份憑證 · ${items.filter(t=>V7.hasTicket(t.id)).length} 份已離線保存 · 直接把 PDF 丟進 Drive「2027加拿大_訂票與憑證」也會自動同步</div>
+            <div class="ticket-summary-note"><p>已收錄 ${items.length} 份憑證．${items.filter(t=>V7.hasTicket(t.id)).length} 份已離線保存</p><p>直接把 PDF 或圖片丟進 Drive 共用資料夾也會自動同步</p></div>
           </div>
-          <div class="ticket-summary-actions"><button class="ticket-btn v7-bulk" aria-label="全部憑證離線保存" title="全部憑證離線保存" onclick="V7.downloadAll()">${fileDownloadIcon}<span>全部離線</span></button><button class="upload-cta" onclick="editTicket()">＋ 上傳憑證</button></div>
+          <div class="ticket-summary-actions"><button class="ticket-btn v7-bulk" aria-label="全部憑證離線保存" title="全部憑證離線保存" onclick="V7.downloadAll()">${fileDownloadIcon}</button><button class="upload-cta" onclick="editTicket()">＋ 上傳憑證</button></div>
         </section>`;
 
       const cats = ['ALL', '✈️ 機票', '🏨 住宿', '🚅 交通', '🎟️ 門票', '🛡️ 保險', '📄 其他'];
@@ -352,16 +352,10 @@
 
     // Read thumbnails from the already-loaded source record. No extra fetch or file copy.
     function renderPlanThumbnail(plan) {
-      if (!plan.sourceId) return '';
-      const kind = ['exp','food','hotel'].find(k => {
-        const source = rec(k,plan.sourceId);
-        return source && !source.deleted;
-      });
-      if (!kind) return '';
-      const source = rec(kind,plan.sourceId), image = source.images?.[0];
-      if (!image || !/^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[a-zA-Z0-9+/=]+$/.test(image)) return '';
-      const fallback = kind==='food'?'🍽️':kind==='hotel'?'🏠':'✧';
-      return `<button type="button" class="plan-thumb-btn" aria-label="查看${esc(source.name)}詳細資訊" onclick="showTripDetail('${kind}','${escAttr(source.id)}')"><span class="plan-thumb-fallback" aria-hidden="true">${fallback}</span><img class="plan-thumb" src="${esc(image)}" alt="" loading="lazy" decoding="async" draggable="false" onerror="this.hidden=true"></button>`;
+      const photo = planSourcePhoto(plan);
+      if (!photo) return '';
+      const fallback = photo.kind==='food'?'🍽️':photo.kind==='hotel'?'🏠':'✧';
+      return `<button type="button" class="plan-thumb-btn" aria-label="查看${esc(photo.name)}的照片" onclick="openPlanPhoto('${escAttr(plan.id)}',this)"><span class="plan-thumb-fallback" aria-hidden="true">${fallback}</span><img class="plan-thumb" src="${esc(photo.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" draggable="false" onerror="this.hidden=true"></button>`;
     }
 
     function renderItinerary() {
@@ -425,18 +419,18 @@
         const cardsHtml = slotItems.length
           ? slotItems.map(it => `
               <div class="it-card ${it.state==='cancelled'?'plan-cancelled':it.state==='done'?'plan-completed':it.id===focusId?'plan-current':''}" data-plan-index="${it.idx}" data-plan-id="${esc(it.id)}">
-                <div class="plan-card-menu">${cardMenuButton('plans',it.id,it.title)}</div>
+                <div class="plan-card-menu">${it.editor?`<span class="it-editor-pill" title="最後編輯者：${esc(it.editor)}" aria-label="最後編輯者：${esc(it.editor)}">${esc(it.editor)}</span>`:''}${cardMenuButton('plans',it.id,it.title)}</div>
                 <div class="plan-card-tools">
                   <button class="drag-handle" aria-label="拖曳排序 ${esc(it.title)}；點擊可編輯" onclick="onDragHandleClick(event,'${selectedDayKey}',${it.idx})">${DRAG_GRIP}</button>
                 </div>
                 ${renderPlanThumbnail(it)}
                 <div class="it-card-body"><div class="plan-card-head">
-                  <span class="plan-time">${esc(it.start||'時間未定')}${it.end?'–'+esc(it.end):''} ${it.state==='done'?'<span class="plan-done">✓ 已完成</span>':it.state==='cancelled'?'<span class="plan-cancel-label">已取消</span>':`<span class="plan-active-label plan-auto-current" ${it.id===focusId?'':'hidden'}>目前行程</span>`}</span>
+                  ${it.state==='done'?'<span class="plan-done">✓ 已完成</span>':it.state==='cancelled'?'<span class="plan-cancel-label">已取消</span>':''}
                 </div><button class="it-card-content" title="編輯行程" onclick="openEditSheet('${selectedDayKey}', ${it.idx})"><span class="edit-action-label">編輯行程：</span><span class="it-card-main">
                   <span class="it-card-title" style="display:block">${getSourceIcon(it.source, it.title)}${esc(it.title)}</span>
                   ${it.meta ? `<span class="it-card-meta" style="display:block">${esc(it.meta)}</span>` : ''}${it.state==='cancelled'?`<span class="plan-reason">取消原因：${esc(it.reason)}</span>`:''}
                 </span>
-                </button><div class="plan-quick">${it.editor?`<span class="it-editor-pill">${esc(it.editor)}</span>`:''}<div class="plan-resource-actions">${it.ticketIds.map((t,i)=>`<button class="mini-btn plan-ticket-btn" onclick="V7.previewTicket('${t}')">查看憑證${it.ticketIds.length>1?' '+(i+1):''}</button>`).join('')}${it.address?`<button class="mini-btn plan-nav-btn" onclick="navigateTo('${escAttr(it.address)}')">導航</button>`:''}</div></div></div>
+                </button><div class="plan-quick"><div class="plan-resource-actions">${it.ticketIds.map((t,i)=>`<button class="mini-btn plan-ticket-btn" onclick="V7.previewTicket('${t}')">查看憑證${it.ticketIds.length>1?' '+(i+1):''}</button>`).join('')}${it.address?`<button class="mini-btn plan-nav-btn" onclick="navigateTo('${escAttr(it.address)}')">導航</button>`:''}</div></div></div>
               </div>`).join('')
           : `<div class="slot-empty">尚未安排行程</div>`;
 
@@ -657,6 +651,12 @@
       return m.length ? `<div class="meta-list">${m.join('')}</div>` : '';
     }
 
+    function tripCardReactions(id) {
+      const counts = voteCounts(id), choices = VOTE_OPTIONS.filter(([choice]) => counts[choice] > 0);
+      if (!choices.length) return '';
+      return `<span class="trip-reaction-stack" role="img" aria-label="旅伴意願：${choices.map(([,emoji,label])=>label).join('、')}">${choices.map(([,emoji,label])=>`<span class="trip-reaction-bubble" aria-hidden="true" title="${label}">${emoji}</span>`).join('')}</span>`;
+    }
+
     function renderTripTab() {
       const data = cache[currentTab];
       if (!data) return;
@@ -712,12 +712,12 @@
               ${cardSwipeActions(currentTab,item.id,item.name)}<div class="swipe-content trip-list-surface">
               ${cardMenuButton(currentTab,item.id,item.name)}
               <div class="trip-list-main">
-                ${hasImg ? `<button type="button" class="thumb-wrap trip-photo-trigger" aria-label="查看${esc(item.name)}的照片" onclick="openTripPhotos('${currentTab}','${escAttr(item.id)}',0,this)"><img class="thumb" src="${esc(item.images[0])}" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none';this.parentElement.classList.add('thumb-missing')">${item.images.length > 1 ? `<span class="thumb-badge">${item.images.length} 張</span>` : ''}</button>` : `<div class="thumb-wrap thumb-missing"><span>${currentTab==='food'?'🍽️':currentTab==='hotel'?'🏠':'✧'}</span></div>`}
+                ${hasImg ? `<button type="button" class="thumb-wrap trip-photo-trigger" aria-label="查看${esc(item.name)}的照片" onclick="openTripPhotos('${currentTab}','${escAttr(item.id)}',0,this)"><img class="thumb" src="${esc(item.images[0])}" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none';this.parentElement.classList.add('thumb-missing')">${item.images.length > 1 ? `<span class="thumb-badge">${item.images.length} 張</span>` : ''}${tripCardReactions(item.id)}</button>` : `<div class="thumb-wrap thumb-missing"><span>${currentTab==='food'?'🍽️':currentTab==='hotel'?'🏠':'✧'}</span>${tripCardReactions(item.id)}</div>`}
                 <div class="card-content trip-detail-trigger" role="button" tabindex="0" aria-label="查看${esc(item.name)}的詳細資訊" onclick="openTripLightbox(${item.idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openTripLightbox(${item.idx})}">
                   <div class="tags">${item.category ? `<span class="tag" style="background:${catSt.bg};color:${catSt.text};">${esc(item.category)}</span>` : ''}${item.nights ? `<span class="tag tag-night">${esc(item.nights)} 晚</span>` : ''}</div>
                   <h3 class="card-title">${esc(item.name)}</h3>
                   <div class="trip-preview-meta">${esc(item.time || item.address || item.feature || '')}</div>${scheduledDays(item.id)?`<div class="scheduled-label">${esc(scheduledDays(item.id))}</div>`:''}
-                  <div class="trip-card-bottom"><div class="trip-inline-price">${buildPriceHtml(item)}</div>${voteSummary(item.id)}</div>
+                  <div class="trip-card-bottom"><div class="trip-inline-price">${buildPriceHtml(item)}</div></div>
                 </div>
               </div>
               <div class="trip-list-actions"><button class="select-btn ${item.checked ? 'checked' : ''}" aria-pressed="${item.checked}" onclick="onToggleTrip(${item.idx})">${item.checked ? '✓ 已加入' : '+ 加入'}</button></div>
@@ -733,6 +733,13 @@
     }
 
     function setWFilter(key, val) { wFilter[key] = val; renderWardrobe(); }
+    function wardrobeCreatedLabel(value) {
+      const text = String(value || '').trim();
+      const parts = /^(?:\d{4}[-/])?(\d{1,2})[-/](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2}))?/.exec(text);
+      if (!parts) return text.replace(/(\d{1,2}:\d{2}):\d{2}(?:\.\d+)?/g,'$1');
+      return `${parts[1].padStart(2,'0')}/${parts[2].padStart(2,'0')}${parts[3]?` ${parts[3].padStart(2,'0')}:${parts[4]}`:''}`;
+    }
+
     function renderWardrobe() {
       const items = cache.wardrobe || [];
       document.getElementById('top-panel').innerHTML = '<div class="wardrobe-heading"><h2>共享衣櫥</h2><button type="button" class="upload-cta" onclick="openUploadModal()">＋ 上傳我的衣服</button></div>';
@@ -774,7 +781,7 @@
             </div>
             <div class="w-body">
               <div>
-                <div class="tags"><span class="tag" style="background:${catSt.bg};color:${catSt.text};">${esc(item.category)}</span>${item.createdAt ? `<span class="tag">${esc(item.createdAt)}</span>` : ''}</div>
+                <div class="tags"><span class="tag" style="background:${catSt.bg};color:${catSt.text};">${esc(item.category)}</span>${item.createdAt ? `<span class="tag w-created-at">${esc(wardrobeCreatedLabel(item.createdAt))}</span>` : ''}</div>
                 <h3 class="card-title">${esc(item.name)}</h3>
                 ${item.note ? `<div class="meta-list"><div class="meta-item"><span class="meta-icon">📝</span><span>${esc(item.note)}</span></div></div>` : ''}
               </div>

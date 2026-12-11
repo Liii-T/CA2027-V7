@@ -589,3 +589,23 @@ body[data-readonly=true] .it-chevron .edit-pencil-icon{display:none}
 
 .money-summary.has-long-amount { grid-template-columns: minmax(0, 1fr); }
 .money-summary.has-long-amount th { white-space: nowrap; }
+
+/* Keep the trip dates visible alongside the compact mobile header. */
+.topbar-row > .mobile-brand .brand-copy .trip-subtitle {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+body .v7-gate-card { padding-inline: 16px; }
+body .v7-gate .v7-avatars { gap: 12px 8px; }
+body .v7-gate .v7-person .v7-avatar { max-width: 80px; }
+@media (max-width: 360px) {
+  body .v7-gate .v7-avatars {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    max-width: 260px;
+    margin-inline: auto;
+    gap: 16px 24px;
+  }
+}

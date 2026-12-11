@@ -35,6 +35,7 @@ const V7=(()=>{
  let syncing=false,syncPromise=null,localSave=null,persistTail=Promise.resolve(),lastErrorCode='',busyRetries=0;
  let retryAt=0,refreshPending=false,lastSyncNotice='',lastSyncNoticeAt=0;
  let pendingUpload=null,detailSerial=0,fileCacheEpoch=0;
+ let activeUploads=0,pageUpdateTask=null,pageUpdatePaused=false,pageUpdateSerial=0;
  const previewFiles=new Map(),fileReads=new Map(),fileLinks=new Map();
  const PREVIEW_LIMIT=32*1024*1024;
  const access=()=>document.body.dataset.access;
@@ -75,7 +76,7 @@ const V7=(()=>{
    || typeof planDrag!=='undefined'&&!!planDrag
    || !!document.activeElement?.matches('input:not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable=true]');
  }
- function canAutoSync(){return isMember()&&!document.hidden&&CAApi.online}
+ function canAutoSync(){return !pageUpdatePaused&&isMember()&&!document.hidden&&CAApi.online}
  function stopAutoSync(){if(autoSyncTimer!==null)clearTimeout(autoSyncTimer);autoSyncTimer=null}
  function scheduleAutoSync(delay){
   stopAutoSync();
@@ -162,13 +163,63 @@ const V7=(()=>{
   refreshModelViews();status();
   if($('v7-settings').classList.contains('open'))renderSettings();
  }
- async function preparePageUpdate(){
-  const ready=()=>!busy&&!syncing&&!localSave&&!interactionActive();
-  if(!ready()){notice('請先完成目前操作，再更新介面。');return false}
-  if(queue.length&&(!remember||!CAStore.durable)){notice('請先完成待同步變更，再更新介面。');return false}
-  try{await persist();await persistTail}catch(error){notice('本機資料尚未儲存，暫時無法更新介面。');return false}
-  if(!ready()){notice('目前正在處理資料，請稍後再更新介面。');return false}
-  return true;
+ function cancelPageUpdate(){
+  ++pageUpdateSerial;pageUpdatePaused=false;pageUpdateTask=null;scheduleAutoSync();
+ }
+ function preparePageUpdate(options={}){
+  if(pageUpdateTask)return pageUpdateTask;
+  const serial=++pageUpdateSerial,run=epoch,signal=options.signal;
+  const progress=message=>{try{options.onProgress?.(message)}catch(_){}};
+  const blocked=message=>{progress(message);if(!options.onProgress)notice(message);return false};
+  const cancelled=()=>signal?.aborted||serial!==pageUpdateSerial;
+  const editingSave=()=>$('v7-editor')?.classList.contains('open')&&$('v7-editor-save')?.getAttribute('aria-busy')==='true';
+  const dragging=()=>typeof planDrag!=='undefined'&&!!planDrag||!!document.querySelector('.swipe-card.swiping');
+  const dirty=()=>typeof editorHasUnsavedChanges==='function'?editorHasUnsavedChanges():
+   !!($('v7-editor')?.classList.contains('open')&&typeof editorAction==='function');
+  const working=()=>busy||syncing||!!localSave||activeUploads>0||editingSave();
+  const changed=()=>run!==epoch||!ownsPage()||!holdsLease();
+  const abort=()=>{if(serial===pageUpdateSerial)cancelPageUpdate()};
+  signal?.addEventListener('abort',abort,{once:true});
+  let ready=false;
+  const task=(async()=>{
+   if(cancelled())return false;
+   if(changed())return blocked('此分頁已暫停，請回到目前使用中的分頁更新。');
+   if(dragging())return blocked('請先放開正在拖拉的項目，再更新介面。');
+   if(dirty()&&!editingSave()&&!activeUploads)return blocked('尚有未儲存的內容，請先儲存或關閉編輯。');
+   pageUpdatePaused=true;stopAutoSync();
+   const deadline=Date.now()+120000;
+   progress(working()?'正在等候目前的同步或儲存完成；完成後會自動更新，可按「稍後更新」取消。':'正在保存本機資料…');
+   // Existing requests have transport timeouts. Pause new polling so completing
+   // one read cannot immediately start another while the update waits.
+   while(true){
+    if(cancelled())return false;
+    if(changed())return blocked('身分或使用中的分頁已變更，已取消這次更新。');
+    if(dragging())return blocked('請先放開正在拖拉的項目，再更新介面。');
+    if(dirty()&&!editingSave()&&!activeUploads)return blocked('尚有未儲存的內容，請先儲存或關閉編輯。');
+    if(!working())break;
+    if(Date.now()>=deadline)return blocked('目前操作仍未完成，已保留資料並取消更新；請確認操作狀態後再試。');
+    await new Promise(resolve=>setTimeout(resolve,100));
+   }
+   if(queue.length&&(!remember||!CAStore.durable))return blocked('此裝置尚未持久保存變更，請先完成同步再更新。');
+   progress('正在保存本機資料…');
+   try{
+    await persist();
+    // Follow writes appended while the preceding transaction was completing.
+    let tail;
+    do{tail=persistTail;await tail}while(tail!==persistTail);
+   }catch(error){return blocked('本機資料尚未儲存，已取消更新，請再試一次。')}
+   if(cancelled())return false;
+   if(changed())return blocked('身分或使用中的分頁已變更，已取消這次更新。');
+   if(working()||dirty()||dragging())return blocked('目前內容已變更，已保留資料，請完成操作後再更新。');
+   ready=true;progress('資料已保存，正在更新介面…');return true;
+  })();
+  pageUpdateTask=task;
+  const cleanup=()=>{
+   signal?.removeEventListener('abort',abort);
+   if(serial===pageUpdateSerial&&!ready){pageUpdateTask=null;pageUpdatePaused=false;scheduleAutoSync()}
+  };
+  task.then(cleanup,cleanup);
+  return task;
  }
  async function login(id){
   if(busy||!ownsPage())return;
@@ -218,6 +269,9 @@ const V7=(()=>{
  }
  async function sync(manual=false,quiet=false){
   if(syncPromise)return syncPromise;
+  // Pause new reads, but let an already-started save/upload flush its accepted
+  // queue before continuing to the attachment stage.
+  if(pageUpdatePaused&&(!quiet||!queue.length))return;
   if(!isMember()||busy)return;
   const userRequested=manual&&!quiet;
   if(retryAt>Date.now()&&(!userRequested||lastErrorCode==='BUSY'||refreshPending)){
@@ -409,6 +463,11 @@ const V7=(()=>{
  }
  async function upload(kind,id,file){
   if(!file)return;
+  activeUploads++;
+  try{return await performUpload(kind,id,file)}finally{activeUploads--}
+ }
+ async function performUpload(kind,id,file){
+  if(!file)return;
   if(!isMember())throw Error('請先登入');
   const uploadEpoch=epoch;
   if(busy||!CAApi.online)throw Error('附件上傳需連線，請待上一筆操作完成');
@@ -498,6 +557,6 @@ const V7=(()=>{
  function checkSession(){if(!ownsPage()||busy)return;if(session&&session.expires<=Date.now()){resetPrivate(false,true).then(renderGate);return}status();if(canAutoSync()){if(viewsPending&&!interactionActive())updateViews();sync(false)}scheduleAutoSync()}
  window.CAOwner?.setLifecycle({beforeRelease:async()=>{stopAutoSync();if(localSave)await localSave;await persistTail.catch(()=>{});++epoch;syncPromise=null;syncing=false;busy=false;lastSyncAttempt=0;viewsPending=false;metadataPending=false;pendingUpload=null;closeDetail();closeSettings();previewFiles.clear();fileReads.clear();fileLinks.clear();fileCacheEpoch++},onResume:init});
  window.addEventListener('online',connectionChanged);window.addEventListener('offline',connectionChanged);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAutoSync();else checkSession()});window.addEventListener('pageshow',checkSession);window.addEventListener('pagehide',stopAutoSync);
- return {readOnly:false,preparePageUpdate,refreshViews:updateViews,isMember,memberId,memberAvatar,label,data,meta:()=>meta,itinerary:()=>itinerary,uid,edit,submit,init,renderGate,refreshGate,selectMember,login,enterGuest,backToGate,logout:leave,openSettings,closeSettings,openActivity,backSettings,settingsBackOrClose,closeDetail,sync,hasTicket,toggleTicket,previewTicket,ticketOriginalUrl,openTicketOriginal,downloadAll,fileSaved,toggleFile,previewFile,upload,clearFiles,discardLast,resolveConflict,undo,markRead,toggleLowData,readOnlyNotice:()=>notice('請先登入'),get busy(){return busy},get syncing(){return syncing}};
+ return {readOnly:false,preparePageUpdate,cancelPageUpdate,refreshViews:updateViews,isMember,memberId,memberAvatar,label,data,meta:()=>meta,itinerary:()=>itinerary,uid,edit,submit,init,renderGate,refreshGate,selectMember,login,enterGuest,backToGate,logout:leave,openSettings,closeSettings,openActivity,backSettings,settingsBackOrClose,closeDetail,sync,hasTicket,toggleTicket,previewTicket,ticketOriginalUrl,openTicketOriginal,downloadAll,fileSaved,toggleFile,previewFile,upload,clearFiles,discardLast,resolveConflict,undo,markRead,toggleLowData,readOnlyNotice:()=>notice('請先登入'),get busy(){return busy},get syncing(){return syncing}};
 })();
 window.addEventListener('DOMContentLoaded',()=>V7.init().catch(e=>{document.getElementById('v7-gate-error').textContent=e.message||'初始化失敗'}));

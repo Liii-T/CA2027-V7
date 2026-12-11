@@ -27,15 +27,16 @@ body .form-head h2, body .v7-gate h1 { font-size: 16px; letter-spacing: -.02em; 
 .it-card-body { flex: 1; min-width: 0; padding: 6px 10px 8px 0; }
 .plan-card-tools { display: flex; flex-direction: column; align-items: stretch; flex: 0 0 40px; width: 40px; padding-block: 2px; }
 .it-card { position: relative; }
-.plan-card-menu { position: absolute; top: 4px; right: 4px; z-index: 2; }
+.plan-card-menu { position: absolute; top: 4px; right: 4px; z-index: 2; display: flex; align-items: center; gap: 4px; }
+.plan-card-menu .it-editor-pill { max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
 .plan-card-menu > .record-menu-button { width: 40px; height: 40px; }
 .it-card .plan-card-tools > .drag-handle { width: 40px; flex: 1; min-height: 44px; border-radius: 0 0 0 12px; }
-.plan-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 40px; padding-right: 40px; }
+.plan-card-head { display: flex; align-items: center; gap: 6px; min-height: 40px; padding-right: 108px; font-size: 11px; }
 .plan-card-head .plan-time { margin: 0; }
+.plan-card-head :is(.plan-done,.plan-cancel-label) { white-space: nowrap; }
 .it-card-body > .it-card-content { width: 100%; padding: 2px 0 6px; min-height: 44px; }
 .it-card-body .plan-quick { display: grid; grid-template-columns: minmax(0,1fr) auto; width: auto; padding: 4px 0 0; align-items: end; gap: 6px 12px; }
 .it-card-body .plan-quick .mini-btn { background: transparent; font-size: 11px; min-height: 36px; padding: 6px 8px; white-space: nowrap; }
-.plan-quick .it-editor-pill { grid-column: 1 / -1; justify-self: start; }
 .plan-resource-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .plan-resource-actions:empty { display: none; }
 .it-card-body .plan-quick .plan-ticket-btn { background: var(--primary); color: #fff; border: 1px solid var(--primary); }
@@ -131,12 +132,14 @@ body .form-head h2, body .v7-gate h1 { font-size: 16px; letter-spacing: -.02em; 
 .main[data-card-layout=grid] #app:has(.card-grid):not(:has(.card-grid > :nth-child(2))) { display: block; }
 .ticket-summary-actions { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,3fr); gap: 8px; width: 100%; }
 .ticket-summary-actions button { width: 100%; min-width: 0; min-height: 44px; white-space: normal; padding: 8px; }
-.ticket-summary-actions .v7-bulk { max-width: none; font-size: 11px; flex-direction: column; gap: 3px; padding-inline: 4px; white-space: nowrap; }
-.ticket-summary-actions .v7-bulk span { white-space: nowrap; }
+.ticket-summary-actions .v7-bulk { max-width: none; padding: 8px; }
+.ticket-summary-actions .v7-bulk svg { width: 20px; height: 20px; }
 .ticket-head { align-items: flex-start; }
 .ticket-head > div { min-width: 0; flex: 1; }
 .main[data-card-layout=grid] .ticket-head .record-menu-button { grid-area: edit; }
 .ticket-summary-note { font-size: 12px; color: var(--text-muted); line-height: 1.6; margin-top: 4px; }
+.ticket-summary-note p { margin: 0; }
+.ticket-summary-note p + p { margin-top: 3px; }
 .w-card { position: relative; }
 .wardrobe-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .wardrobe-heading h2 { margin: 0; font-size: 16px; font-weight: 650; }
@@ -192,9 +195,17 @@ body:not([data-access=locked]) .gate-scene { display: none; }
 .v7-toggle[aria-checked="true"] .v7-toggle-track { background: #18181b; }
 .v7-toggle[aria-checked="true"] .v7-toggle-thumb { transform: translateX(18px); }
 .v7-toggle:focus-visible { outline: 2px solid #18181b; outline-offset: 2px; border-radius: 8px; }
-/* Planning photos retain their entire frame; the viewer sits above details. */
+/* Card previews fill their frame; the separate viewer retains the whole image. */
 .trip-photo-trigger { padding: 0; border: 0; cursor: zoom-in; }
-.trip-list-main .thumb { object-fit: contain; }
+.trip-list-main .thumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.trip-list-main .thumb-wrap { overflow: visible; }
+.trip-list-main .thumb-badge { top: 4px; bottom: auto; left: 4px; right: auto; }
+.trip-reaction-stack { position: absolute; left: 3px; bottom: -9px; z-index: 1; display: inline-flex; align-items: center; pointer-events: none; }
+.trip-reaction-bubble { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: 2px solid #fff; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px #18181b12; font-size: 14px; line-height: 1; }
+.trip-reaction-bubble + .trip-reaction-bubble { margin-left: -7px; }
+.main[data-card-layout=grid] .thumb-wrap:has(.trip-reaction-stack) { margin-bottom: 9px; }
+.main[data-card-layout=grid] .trip-reaction-stack { left: 8px; }
+.main[data-card-layout=grid] .trip-reaction-bubble { width: 28px; height: 28px; font-size: 16px; }
 .trip-list-main:hover .thumb { transform: none; }
 .trip-detail-trigger { cursor: pointer; }
 .trip-photo-trigger:focus-visible, .trip-detail-trigger:focus-visible, .trip-gallery-photo:focus-visible { outline: 2px solid #18181b; outline-offset: 3px; border-radius: 8px; }
