@@ -35,6 +35,7 @@ const V7=(()=>{
  let syncing=false,syncPromise=null,localSave=null,persistTail=Promise.resolve(),lastErrorCode='',busyRetries=0;
  let retryAt=0,refreshPending=false,lastSyncNotice='',lastSyncNoticeAt=0;
  let pendingUpload=null,detailSerial=0,fileCacheEpoch=0;
+ let gateRefresh=null,loginCandidate=null;
  let activeUploads=0,pageUpdateTask=null,pageUpdatePaused=false,pageUpdateSerial=0;
  const previewFiles=new Map(),fileReads=new Map(),fileLinks=new Map();
  const PREVIEW_LIMIT=32*1024*1024;
@@ -122,7 +123,34 @@ const V7=(()=>{
   return `<span class="v7-avatar v7-member-avatar ${variant}" aria-hidden="true" style="--member-color:${background}"><span>🐷</span>${image}</span>`;
  }
  function renderGate(){setAccess('locked');$('v7-intro').textContent='選擇你的頭像，開始規劃加拿大之旅。';$('v7-gate-error').textContent='';const list=health?.members||[];$('v7-gate-content').innerHTML=list.length?`<div class="v7-avatars">${list.map((m,i)=>`<button class="v7-person" data-v7-busy onclick="V7.selectMember('${A(m.id)}')">${avatar(m,i)}<span>${H(m.label)}</span></button>`).join('')}</div>${health.guestEnabled?'<button class="v7-guest-btn" data-v7-busy onclick="V7.enterGuest()"><span><strong>以訪客身分瀏覽</strong><small>不需 PIN · 僅限公開資料</small></span><span>›</span></button>':''}`:'<div class="v7-note">尚未連線至 V7 資料服務。請先設定連線。</div><button class="submit-btn" data-v7-busy onclick="V7.refreshGate()">重新連線</button>';$('v7-gate-tools').innerHTML=`<div class="v7-demo-tip">${CAApi.demo?'互動測試 · 全部是示意資料，不會讀寫 Google Sheet。':health?.testOnly?'隔離測試資料，不會讀寫正式旅行表。':'共同旅行資料 · 連線至 Google Sheet'}</div>`}
- async function refreshGate(){if(!ownsPage())return;setBusy(true);try{health=await CAApi.request('health');await CAStore.put('public:health',health);renderGate()}catch(e){health=await CAStore.get('public:health');renderGate();notice(e.message)}finally{setBusy(false)}}
+ async function refreshGate(){
+  if(!ownsPage()||access()!=='locked')return;
+  if(gateRefresh)return gateRefresh;
+  const run=epoch,blocking=!health?.members?.length;
+  if(blocking)setBusy(true);
+  const current=()=>run===epoch&&ownsPage()&&access()==='locked';
+  const task=(async()=>{
+   try{
+    const next=await CAApi.request('health');
+    if(!current())return;
+    health=next;await CAStore.put('public:health',next);
+    // A cached role gate is already usable. Its background health response must
+    // not replace a PIN form or a login that started while the request ran.
+    if(current()&&!$('v7-pin')&&(blocking||!busy))renderGate();
+   }catch(e){
+    if(!current()||$('v7-pin')||!blocking&&busy)return;
+    if(blocking){health=await CAStore.get('public:health');if(!current())return;renderGate();notice(e.message)}
+   }finally{if(blocking&&current())setBusy(false)}
+  })();
+  gateRefresh=task;
+  try{return await task}finally{if(gateRefresh===task)gateRefresh=null}
+ }
+ function revokeUnusedLogin(candidate){
+  if(!candidate?.token||candidate.token===session?.token)return;
+  // Cleanup has its own captured token and never holds the role gate hostage.
+  void CAApi.request('logout',{},candidate).catch(()=>{});
+ }
+ function clearLoginCandidate(){const candidate=loginCandidate;loginCandidate=null;revokeUnusedLogin(candidate)}
  function selectMember(id){if(busy)return;const m=health?.members.find(x=>x.id===id);if(!m)return;if(health.pinRequired===false){login(id);return;}const hint=CAApi.loginHint?.(id);$('v7-gate-error').textContent='';$('v7-intro').textContent='首次啟用裝置時驗證一次即可。';$('v7-gate-content').innerHTML=`<div class="v7-pin-head"><button class="mini-btn" onclick="V7.renderGate()">‹ 返回</button><span>個人驗證</span><span style="width:42px"></span></div><div class="v7-pin-person">${avatar(m,health.members.indexOf(m))}<strong>${H(m.label)}，歡迎回來</strong></div><form class="v7-pin-form" onsubmit="event.preventDefault();V7.login('${A(id)}')"><label class="field-label" for="v7-pin">個人 6 位數 PIN</label><input id="v7-pin" class="field-input v7-pin-input" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="off" placeholder="••••••"><label class="v7-remember"><input type="checkbox" id="v7-remember" checked>記住此裝置</label><button class="submit-btn" data-v7-busy>開始使用</button></form>${hint?`<p class="v7-demo-tip">${H(hint)}</p>`:''}`;$('v7-pin').addEventListener('input',e=>e.target.value=e.target.value.replace(/\D/g,'').slice(0,6));$('v7-pin').focus()}
  function project(){projected=M.clone(base);conflict='';conflictIndex=-1;for(const [i,op] of queue.entries()){try{projected=M.apply(projected,op,session.member.id,op.localTime||Date.now())}catch(e){conflict=e.message;conflictIndex=i;break}}}
  function merge(d,fallbackTime=Date.now()){
@@ -222,26 +250,38 @@ const V7=(()=>{
   return task;
  }
  async function login(id){
-  if(busy||!ownsPage())return;
+  if(busy||!ownsPage()||access()!=='locked')return;
   const pin=$('v7-pin')?.value||'',keep=health?.pinRequired===false?true:$('v7-remember')?.checked;
   if(health?.pinRequired!==false&&!/^\d{6}$/.test(pin)){notice('請輸入 6 位數 PIN');return}
   setBusy(true);let next,bootstrapUsed=false;const run=++epoch;
   try{
-   next=await CAApi.request('login',{member:id,pin,token:CAApi.token(),bootstrap:true});
+   if(loginCandidate&&(loginCandidate.member.id!==id||loginCandidate.expires<=Date.now()))clearLoginCandidate();
+   next=loginCandidate||await CAApi.request('login',{member:id,pin,token:CAApi.token(),bootstrap:true});
+   if(run!==epoch||!ownsPage()){revokeUnusedLogin(next);return}
    const cached=next.bootstrap;delete next.bootstrap;
    bootstrapUsed=!!(cached?.full&&cached.meta&&cached.itinerary);
    const d=bootstrapUsed?cached:await CAApi.request('sync',{since:-1},next);
-   if(run!==epoch||!ownsPage())return;
+   if(run!==epoch||!ownsPage()){revokeUnusedLogin(next);return}
    if(!d.full||!d.meta||!d.itinerary)throw Error('同步資料格式錯誤');
    const held=await CAStore.get('private:recovery');
    if(held&&held.member!==id&&held.queue?.length)throw Error('此裝置另有待同步資料，請先使用原旅伴身分復原。');
-   if(run!==epoch||!ownsPage())return;
+   if(run!==epoch||!ownsPage()){revokeUnusedLogin(next);return}
    session=next;remember=!!keep;base=null;queue=held?.member===id?held.queue:[];seen=0;files.clear();lastSync=0;merge(d,bootstrapUsed?0:Date.now());
    if(queue.length&&!remember)remember=true;
    await persist(false,true);if(run!==epoch||!ownsPage())return;setAccess('member');v7Activate(meta,session.member);status();
+   loginCandidate=null;
    if(queue.length)showToast('已復原待同步變更，正在背景同步。');
-  }catch(e){if(next&&!session)try{await CAApi.request('logout',{},next)}catch(_){}notice(e.message)}
-  finally{if($('v7-pin'))$('v7-pin').value='';setBusy(false)}
+  }catch(e){
+   if(run!==epoch||!ownsPage()){revokeUnusedLogin(next);return}
+   if(next&&session!==next){
+    // Authentication already succeeded. A temporary initial-read failure should
+    // retry that read with the same token, not mint another server session.
+    if(['BUSY','TIMEOUT','TRANSPORT','OFFLINE','SERVER_ERROR'].includes(e.code)&&next.expires>Date.now())loginCandidate=next;
+    else{if(loginCandidate===next)loginCandidate=null;revokeUnusedLogin(next)}
+   }
+   notice(e.message);
+  }
+  finally{if(run===epoch&&ownsPage()){if($('v7-pin'))$('v7-pin').value='';setBusy(false)}}
   if(run===epoch&&isMember()&&bootstrapUsed)void sync(false);
  }
  function closeDetail(){detailSerial++;if(detailUrl)URL.revokeObjectURL(detailUrl);detailUrl=null;$('v7-detail').classList.remove('open');$('v7-detail-body').replaceChildren();document.body.style.overflow=''}
@@ -254,7 +294,7 @@ const V7=(()=>{
   if(!document.querySelector('.modal-backdrop.open'))document.body.style.overflow='';
   if(wasInFront&&isMember())document.querySelector(settingsReturnSelector)?.focus({preventScroll:true});
  }
- async function resetPrivate(revoke=true,recovery=false){if(localSave)await localSave;if(!ownsPage())return;const old=session,pending=queue.length?{member:old?.member.id,queue:M.clone(queue)}:null;++epoch;syncPromise=null;syncing=false;stopAutoSync();lastSyncAttempt=0;viewsPending=false;metadataPending=false;pendingUpload=null;session=null;base=null;projected=null;meta=null;itinerary=null;queue=[];conflict='';seen=0;files.clear();previewFiles.clear();fileReads.clear();fileLinks.clear();fileCacheEpoch++;lastSync=0;lastError='';lastErrorCode='';busyRetries=0;retryAt=0;refreshPending=false;lastSyncNotice='';lastSyncNoticeAt=0;closeDetail();closeSettings();v7ClearViews();MEMBERS=[];MEMBER_AVATARS={};DAY_REGION_MAP={};tripStart='';currentUser='';setAccess('locked');await persistTail.catch(()=>{});if(!ownsPage())return;await privateWrite(()=>clearPrivateState(recovery&&pending?pending:null));if(old&&revoke&&CAApi.online)try{await CAApi.request('logout',{},old)}catch(_){} }
+ async function resetPrivate(revoke=true,recovery=false){clearLoginCandidate();if(localSave)await localSave;if(!ownsPage())return;const old=session,pending=queue.length?{member:old?.member.id,queue:M.clone(queue)}:null;++epoch;syncPromise=null;syncing=false;stopAutoSync();lastSyncAttempt=0;viewsPending=false;metadataPending=false;pendingUpload=null;session=null;base=null;projected=null;meta=null;itinerary=null;queue=[];conflict='';seen=0;files.clear();previewFiles.clear();fileReads.clear();fileLinks.clear();fileCacheEpoch++;lastSync=0;lastError='';lastErrorCode='';busyRetries=0;retryAt=0;refreshPending=false;lastSyncNotice='';lastSyncNoticeAt=0;closeDetail();closeSettings();v7ClearViews();MEMBERS=[];MEMBER_AVATARS={};DAY_REGION_MAP={};tripStart='';currentUser='';setAccess('locked');await persistTail.catch(()=>{});if(!ownsPage())return;await privateWrite(()=>clearPrivateState(recovery&&pending?pending:null));if(old&&revoke&&CAApi.online)try{await CAApi.request('logout',{},old)}catch(_){} }
  async function leave(){if(!ownsPage()||busy)return;if(queue.length){notice('有待同步變更，請先同步或在待同步管理中明確撤銷。');return}if(session&&!CAApi.online){notice('請連線後登出，才能撤銷伺服器登入憑證。');return}if(session&&!confirm('切換身分會清除私人離線資料，雲端資料不受影響。'))return;setBusy(true);try{await resetPrivate();renderGate()}finally{setBusy(false)}}
  async function enterGuest(){if(!ownsPage()||busy||session||access()!=='locked')return;const held=await CAStore.get('private:recovery');if(queue.length||held?.queue?.length){notice('請先處理待同步資料，再切換訪客。');return}setBusy(true);try{await resetPrivate();let p;try{p=await CAApi.request('public');await CAStore.put('public:content',p)}catch(e){if(!['OFFLINE','TRANSPORT'].includes(e.code))throw e;p=await CAStore.get('public:content');if(!p)throw e}setAccess('guest');$('v7-public-content').innerHTML=(p.items||[]).map(it=>`<article class="v7-public-card"><span class="tag">${H(it.category)}</span><h3>${H(it.title)}</h3><p>${H(it.description)}</p></article>`).join('')||'<div class="state-box">尚無公開旅遊資料。</div>'}catch(e){renderGate();notice(e.message)}finally{setBusy(false)}}
  function backToGate(){$('v7-public-content').replaceChildren();renderGate();if(CAApi.online)refreshGate()}
@@ -537,6 +577,7 @@ const V7=(()=>{
  }
  async function init(){
   if(window.CAOwner&&!await CAOwner.acquire())return;
+  clearLoginCandidate();gateRefresh=null;
   // A resumed page must not expose its previous account while IndexedDB loads.
   session=null;base=null;projected=null;meta=null;itinerary=null;queue=[];conflict='';conflictIndex=-1;files.clear();
   await CAStore.ready();health=await CAStore.get('public:health');const p=await CAStore.get('private:state');if(!ownsPage())return;
@@ -555,7 +596,7 @@ const V7=(()=>{
  }
 
  function checkSession(){if(!ownsPage()||busy)return;if(session&&session.expires<=Date.now()){resetPrivate(false,true).then(renderGate);return}status();if(canAutoSync()){if(viewsPending&&!interactionActive())updateViews();sync(false)}scheduleAutoSync()}
- window.CAOwner?.setLifecycle({beforeRelease:async()=>{stopAutoSync();if(localSave)await localSave;await persistTail.catch(()=>{});++epoch;syncPromise=null;syncing=false;busy=false;lastSyncAttempt=0;viewsPending=false;metadataPending=false;pendingUpload=null;closeDetail();closeSettings();previewFiles.clear();fileReads.clear();fileLinks.clear();fileCacheEpoch++},onResume:init});
+ window.CAOwner?.setLifecycle({beforeRelease:async()=>{clearLoginCandidate();gateRefresh=null;stopAutoSync();if(localSave)await localSave;await persistTail.catch(()=>{});++epoch;syncPromise=null;syncing=false;busy=false;lastSyncAttempt=0;viewsPending=false;metadataPending=false;pendingUpload=null;closeDetail();closeSettings();previewFiles.clear();fileReads.clear();fileLinks.clear();fileCacheEpoch++},onResume:init});
  window.addEventListener('online',connectionChanged);window.addEventListener('offline',connectionChanged);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAutoSync();else checkSession()});window.addEventListener('pageshow',checkSession);window.addEventListener('pagehide',stopAutoSync);
  return {readOnly:false,preparePageUpdate,cancelPageUpdate,refreshViews:updateViews,isMember,memberId,memberAvatar,label,data,meta:()=>meta,itinerary:()=>itinerary,uid,edit,submit,init,renderGate,refreshGate,selectMember,login,enterGuest,backToGate,logout:leave,openSettings,closeSettings,openActivity,backSettings,settingsBackOrClose,closeDetail,sync,hasTicket,toggleTicket,previewTicket,ticketOriginalUrl,openTicketOriginal,downloadAll,fileSaved,toggleFile,previewFile,upload,clearFiles,discardLast,resolveConflict,undo,markRead,toggleLowData,readOnlyNotice:()=>notice('請先登入'),get busy(){return busy},get syncing(){return syncing}};
 })();
