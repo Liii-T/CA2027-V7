@@ -9,6 +9,7 @@ const CATransport = {
   get online() { return navigator.onLine; },
   async request(action, body, session, countResponse) {
     const endpoint = CA_CONFIG.endpoint;
+    const validApiCode = code => typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(code);
     if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(endpoint || '')) {
       throw apiError('CONFIG', '尚未連接 Google Sheet 同步服務');
     }
@@ -33,10 +34,15 @@ const CATransport = {
       } catch {
         throw apiError('TRANSPORT', '同步服務回應格式不正確，請檢查 Apps Script 部署。');
       }
-      if (!envelope.ok) throw apiError(envelope.code || 'API_ERROR', envelope.message || '請求失敗');
+      if (!envelope.ok) throw apiError(validApiCode(envelope.code) ? envelope.code : 'API_ERROR', envelope.message || '請求失敗');
       return envelope.data;
     } catch (error) {
-      if (error.code) throw error;
+      // DOMException.code is a legacy number (AbortError is 20), not an API
+      // error code. Normalize native fetch failures before classifying retries.
+      if (error?.name === 'AbortError' || error?.name === 'TimeoutError') {
+        throw apiError('TIMEOUT', '同步等候逾時，請稍後再試');
+      }
+      if (validApiCode(error?.code)) throw error;
       throw apiError('TRANSPORT', '目前無法連線至 Google Sheet；請確認網路後重試');
     } finally {
       clearTimeout(timeout);

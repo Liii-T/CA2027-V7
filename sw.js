@@ -1,8 +1,8 @@
 /* Only static shell assets; never cache authenticated HTTP responses. */
-const RELEASE='20261211-media-flow-7';
+const RELEASE='20261211-sync-coalesce-8';
 const CACHE_PREFIX='ca2027-v76-shell-';
 const CACHE=CACHE_PREFIX+RELEASE;
-const FILES=['./','./index.html','./config.js','./api.js','./transport.js','./model.js','./travel.js','./app.js','./v7.js','./release.js','./design-system.css','./v7.css','./ui.css','./interactions.js','./manifest.json','./assets/apple-touch-icon.png','./assets/icon-192.png','./assets/icon-512.png'];
+const FILES=['./','./index.html','./config.js','./api.js','./session-owner.js','./transport.js','./model.js','./travel.js','./app.js','./v7.js','./release.js','./design-system.css','./v7.css','./ui.css','./interactions.js','./manifest.json','./assets/apple-touch-icon.png','./assets/icon-192.png','./assets/icon-512.png'];
 const SCOPE=new URL(self.registration.scope);
 const ASSETS=new Map(FILES.map(path=>{const url=new URL(path,SCOPE);return [url.pathname,url]}));
 const CONFIG=new URL('./config.js',SCOPE).href;

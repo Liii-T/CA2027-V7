@@ -399,7 +399,7 @@ function editWardrobe(id){
    await V7.submit([change]);
    savedRecord=rec('wardrobe',target);
   }
-  else if(file?.size)await V7.sync(true);
+  else if(file?.size)await V7.sync(true,true);
   if(file?.size){
    try{await V7.upload('wardrobe',target,file);}
    catch(error){throw Error('衣物資料已儲存，照片上傳失敗。請再按儲存重試。'+error.message);}
