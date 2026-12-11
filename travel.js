@@ -109,8 +109,8 @@ function refreshTravelTime(){renderClocks();refreshCurrentPlan()}
 setInterval(refreshTravelTime,30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshTravelTime()});window.addEventListener('pageshow',refreshTravelTime);
 function selectCalendarDay(dayKey){selectedDayKey=dayKey;renderItinerary();renderClocks()}
-function v7ClearViews(){if(planDrag)finishPlanDrag(null,true);closeEditor();for(const k of Object.keys(cache))delete cache[k];plannerMap={};document.querySelectorAll('.modal-backdrop,.sheet-backdrop').forEach(el=>el.classList.remove('open'));for(const id of ['app','top-panel','filters','member-pills','global-user-name','global-user-avatar','v7-settings-body','v7-detail-body','toast','v7-status','v7-public-content'])$v(id)?.replaceChildren();$v('toast')?.classList.remove('show');document.body.style.overflow=''}
-function v7Activate(meta,member,keepTab=false){v7ClearViews();MEMBERS=meta.members.map(x=>x.label);MEMBER_AVATARS=Object.fromEntries(meta.members.map(x=>[x.label,x.settingsAvatar||x.avatar||'']));DAY_REGION_MAP=meta.days||{};tripStart=meta.startDate;currentUser=member.label;hasPickedIdentity=true;if(!keepTab){currentTab='itinerary';selectedDayKey=todayDay()||(localDate('Asia/Taipei')>fixedItineraryDate('Day13')?'Day13':'Day1')}document.querySelector('.brand-copy span').textContent='四人旅行管理';$v('wardrobe-bar').style.display=currentTab==='wardrobe'?'flex':'none';updatePageChrome();renderMemberPills();refreshModelViews()}
+function v7ClearViews(){if(planDrag)finishPlanDrag(null,true);closeEditor();for(const k of Object.keys(cache))delete cache[k];plannerMap={};document.querySelectorAll('.modal-backdrop,.sheet-backdrop').forEach(el=>el.classList.remove('open'));for(const id of ['app','top-panel','filters','global-user-name','global-user-avatar','v7-settings-body','v7-detail-body','toast','v7-status','v7-public-content'])$v(id)?.replaceChildren();$v('toast')?.classList.remove('show');document.body.style.overflow=''}
+function v7Activate(meta,member,keepTab=false){v7ClearViews();MEMBERS=meta.members.map(x=>x.label);MEMBER_AVATARS=Object.fromEntries(meta.members.map(x=>[x.label,x.settingsAvatar||x.avatar||'']));DAY_REGION_MAP=meta.days||{};tripStart=meta.startDate;currentUser=member.label;hasPickedIdentity=true;if(!keepTab){currentTab='itinerary';selectedDayKey=todayDay()||(localDate('Asia/Taipei')>fixedItineraryDate('Day13')?'Day13':'Day1')}document.querySelector('.brand-copy span').textContent='四人旅行管理';updatePageChrome();renderMemberPills();refreshModelViews()}
 function refreshModelViews(){if(!V7.isMember())return;const m=V7.data();plannerMap=Object.fromEntries(Object.keys(DAY_REGION_MAP).map(d=>[d,active('plans').filter(p=>p.day===d).sort((a,b)=>['早','午','晚'].indexOf(a.slot)-['早','午','晚'].indexOf(b.slot)||a.order-b.order||a.id.localeCompare(b.id)).map(p=>({...p,editor:mLabel(p.editor)==='—'?p.editor||'':mLabel(p.editor)}))]));cache.itinerary=parseItinerary(V7.itinerary());for(const k of ['exp','food','hotel'])cache[k]={items:active(k).map((r,i)=>({...r,rowIndex:i+1,regionShort:r.region,region:'📍 區域：'+r.region}))};cache.todo={items:active('todo').map((r,i)=>({...r,rowIndex:i+1,ownerId:r.owner,owner:r.owner?mLabel(r.owner):'',linkText:'開啟連結'}))};cache.wardrobe=active('wardrobe').map(r=>({...r,owner:mLabel(r.owner),borrowers:r.borrowers.map(mLabel)}));cache.tickets=active('tickets').map(r=>({...r,uploader:mLabel(r.uploader),offlineFile:!!r.fileId,fileSize:rec('files',r.fileId)?.size||0,fileRevision:rec('files',r.fileId)?.fileRevision||''}));const stats=M.totals(m);cache.expenses={memberStats:Object.fromEntries(M.members.map(id=>[mLabel(id),{spent:stats.s[id].spent/100,settle:stats.s[id].settle/100}])),items:active('expenses').map((r,i)=>({...r,rowIndex:i+1,cad:r.currency==='CAD'?r.amount:0,twd:M.expenseCents(r)/100,payer:mLabel(r.payer),split:Object.keys(r.shares).map(mLabel).join('、'),attachments:r.fileIds}))};renderCurrentTab();renderClocks()}
 function loadTab(){refreshModelViews()}
 function navigateTo(address){if(!String(address||'').trim()){showToast('尚未設定地址');return}window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address),'_blank','noopener,noreferrer')}
@@ -267,11 +267,11 @@ const TripPhotos=(()=>{
   if(document.body.dataset.access==='member')window.scrollTo(previous.scrollX,previous.scrollY);
  }
  function open(kind,id,index=0,opener=document.activeElement){
-  if(!['exp','food','hotel'].includes(kind))return;
+  if(!['exp','food','hotel','wardrobe'].includes(kind))return;
   const record=rec(kind,id);
   if(!record||record.deleted)return;
   // Images come from the validated record, never from an arbitrary HTML URL.
-  const images=record.images.filter(src=>typeof src==='string'&&(/^https:\/\/[^\s<>"']+$/.test(src)||/^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[a-zA-Z0-9+/=]+$/.test(src)));
+  const images=(kind==='wardrobe'?[record.image]:record.images).filter(src=>typeof src==='string'&&(/^https:\/\/[^\s<>"']+$/.test(src)||/^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[a-zA-Z0-9+/=]+$/.test(src)));
   if(!images.length)return;
   close(false);if(typeof CardActions!=='undefined')CardActions.close();
   const viewer=document.createElement('div');viewer.id='trip-photo-viewer';viewer.className='modal-backdrop open';
@@ -325,11 +325,12 @@ function showTripDetail(kind,id){
   </div>`;
  editor('詳細資訊',html);
 }
-function voteTrip(kind,id,choice){
+function voteTrip(kind,id,choice,showDetail=true){
+ if(!['exp','food','hotel'].includes(kind)||!rec(kind,id)||!VOTE_OPTIONS.some(option=>option[0]===choice))return;
  const owner=V7.memberId(),key=id+'-'+owner,old=rec('votes',key);
  const cancel=old&&!old.deleted&&old.choice===choice;
  const edit=V7.edit('votes',key,{target:id,owner,choice},cancel);
- return doEdits([edit],()=>showTripDetail(kind,id));
+ return doEdits([edit],showDetail?()=>showTripDetail(kind,id):undefined);
 }
 function toggleTripDetail(k,id){const r=rec(k,id);doEdits([editRec(k,r,{checked:!r.checked})],()=>showTripDetail(k,id))}
 function onToggleTodo(idx){const r=cache.todo.items[idx];if(r)doEdits([editRec('todo',rec('todo',r.id),{done:!r.done})])}
@@ -407,7 +408,11 @@ function editWardrobe(id){
 }
 function onDeleteClothing(id){askRemove('wardrobe',id)}
 function onToggleWear(id){const r=rec('wardrobe',id),me=V7.memberId();if(r&&r.owner!==me)doEdits([editRec('wardrobe',r,{borrowers:r.borrowers.includes(me)?r.borrowers.filter(x=>x!==me):[...r.borrowers,me]})])}
-function openWardrobeLightbox(id){const r=rec('wardrobe',id);if(!r)return;if(r.fileId){V7.previewFile(r.fileId,r.name);return}editor(r.name,`${r.image?`<img class="v7-wardrobe-large" src="${esc(r.image)}" alt="衣物">`:''}<div class="v7-note">${esc(r.note)}</div>`)}
+function openWardrobeLightbox(id,opener=document.activeElement){
+ const r=rec('wardrobe',id);if(!r||r.deleted)return;
+ if(r.image){TripPhotos.open('wardrobe',id,0,opener);return}
+ if(r.fileId)V7.previewFile(r.fileId,r.name,{imageOnly:true});
+}
 function packingCategoryLabel(category){return ({'盥洗用具':'盥洗','雜物':'其他'})[category]||category;}
 function renderPacking(){
  const items=active('packing').filter(item=>item.owner===V7.memberId());

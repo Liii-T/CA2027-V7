@@ -92,6 +92,13 @@ const CardActions = (() => {
       );
     }
     if (kind === 'expenses') items.push({action:'files', label:'附圖', icon:'files'});
+    if (kind === 'exp') {
+      const my = rec('votes',record.id + '-' + V7.memberId());
+      items.push(...VOTE_OPTIONS.map(([choice,emoji,label],index) => ({
+        action:'vote-' + choice, label, emoji, vote:true, groupStart:index === 0,
+        selected:!!my && !my.deleted && my.choice === choice
+      })));
+    }
     return items;
   }
 
@@ -109,7 +116,7 @@ const CardActions = (() => {
     popup.setAttribute('role','menu');
     popup.setAttribute('aria-label',(record.title || record.name) + '的操作');
     popup.innerHTML = itemsFor(kind,record).map(item =>
-      `<button type="button" role="menuitem" class="record-popup-item${item.danger ? ' danger' : ''}" data-record-action="${item.action}" data-record-kind="${esc(kind)}" data-record-id="${esc(id)}" ${item.disabled ? 'disabled' : ''}>${recordActionIcon(item.icon)}<span>${item.label}</span></button>`
+      `${item.groupStart ? '<div class="record-popup-heading" role="presentation">我的旅伴意願</div>' : ''}<button type="button" role="${item.vote ? 'menuitemcheckbox' : 'menuitem'}" ${item.vote ? `aria-checked="${item.selected}"` : ''} class="record-popup-item${item.danger ? ' danger' : ''}${item.selected ? ' selected' : ''}" data-record-action="${item.action}" data-record-kind="${esc(kind)}" data-record-id="${esc(id)}" ${item.disabled ? 'disabled' : ''}>${item.emoji ? `<span class="record-popup-emoji" aria-hidden="true">${item.emoji}</span>` : recordActionIcon(item.icon)}<span>${item.label}</span>${item.selected ? '<span class="record-popup-current">已選</span>' : ''}</button>`
     ).join('');
     document.body.append(popup);
     button.setAttribute('aria-expanded','true');
@@ -130,6 +137,7 @@ const CardActions = (() => {
   function act(kind,id,action) {
     const record = rec(kind,id);
     if (!record || record.deleted || (kind === 'wardrobe' && record.owner !== V7.memberId())) return;
+    if (kind === 'exp' && action.startsWith('vote-')) { voteTrip(kind,id,action.slice(5),false); return; }
     if (action === 'delete') { askRemove(kind,id); return; }
     if (action === 'files') { manageFiles(kind,id); return; }
     if (action === 'offline') { V7.toggleTicket(id); return; }

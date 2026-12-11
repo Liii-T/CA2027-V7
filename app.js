@@ -178,9 +178,6 @@
       const nameEl = document.getElementById('global-user-name');
       if (nameEl) nameEl.textContent = currentUser;
       renderHeaderAvatar();
-      document.getElementById('member-pills').innerHTML = MEMBERS.map(m =>
-        `<button class="member-pill ${currentUser === m ? 'active' : ''}" onclick="setCurrentUser('${escAttr(m)}')">${esc(m)}</button>`
-      ).join('');
     }
 
     function openIdentityModal(){V7.openSettings();}
@@ -193,7 +190,6 @@
       currentTab = tabKey;
       updatePageChrome();
       window.scrollTo({top: 0, behavior: 'auto'});
-      document.getElementById('wardrobe-bar').style.display = tabKey === 'wardrobe' ? 'flex' : 'none';
       document.getElementById('top-panel').innerHTML = '';
       document.getElementById('filters').innerHTML = '';
 
@@ -251,6 +247,7 @@
 
       document.getElementById('app').innerHTML = `<div class="ticket-grid">${list.map(t => {
         const catSt = getCatStyle(t.category);
+        const originalUrl = V7.ticketOriginalUrl?.(t.id) || '';
         return `
           <article class="ticket-card" data-record-id="${esc(t.id)}">
             <div class="ticket-head">
@@ -267,7 +264,7 @@
             ${t.note ? `<div class="meta-list"><div class="meta-item"><span class="meta-icon">📝</span><span style="white-space:pre-line;">${esc(t.note)}</span></div></div>` : ''}
             <div style="font-size:11.5px;color:var(--text-muted);">來源：${esc(t.uploader || '旅伴')}${t.createdAt ? ' · ' + esc(t.createdAt) : ''}</div>
             <div class="ticket-links"><span>${esc(ticketDays(t.id)||'尚未綁定行程')}</span></div><div class="ticket-actions">
-              <button class="ticket-btn primary" onclick="V7.previewTicket('${escAttr(t.id)}')" ${t.offlineFile?'':'disabled'}>預覽憑證</button><button class="ticket-btn" onclick="V7.openTicketOriginal('${escAttr(t.id)}')" ${t.offlineFile?'':'disabled'}>開啟原檔</button>
+              <button class="ticket-btn primary" onclick="V7.previewTicket('${escAttr(t.id)}')" ${t.offlineFile?'':'disabled'}>預覽憑證</button>${originalUrl ? `<a class="ticket-btn" href="${esc(originalUrl)}" target="_blank" rel="noopener noreferrer">開啟原檔</a>` : `<button class="ticket-btn" onclick="V7.openTicketOriginal('${escAttr(t.id)}')" ${t.offlineFile?'':'disabled'}>開啟原檔</button>`}
             </div>
           </article>`;
       }).join('')}</div>`;
@@ -663,6 +660,7 @@
     function renderTripTab() {
       const data = cache[currentTab];
       if (!data) return;
+      const focusedMenu = document.activeElement?.dataset.cardMenu === currentTab ? document.activeElement.dataset.recordId : '';
       const filtered = getFilteredTripItems();
       const selected = filtered.filter(i => i.checked);
       const totalTwd = selected.reduce((s, i) => s + i.twd, 0);
@@ -729,12 +727,15 @@
         html += '</div></div>';
       }
       document.getElementById('app').innerHTML = html;
+      // Local votes and their later sync acknowledgement both repaint this list.
+      // Keep the keyboard on the same menu trigger when it still exists.
+      if (focusedMenu) [...document.querySelectorAll('#app [data-card-menu]')].find(button => button.dataset.recordId === focusedMenu)?.focus({preventScroll:true});
     }
 
     function setWFilter(key, val) { wFilter[key] = val; renderWardrobe(); }
     function renderWardrobe() {
       const items = cache.wardrobe || [];
-      document.getElementById('top-panel').replaceChildren();
+      document.getElementById('top-panel').innerHTML = '<div class="wardrobe-heading"><h2>共享衣櫥</h2><button type="button" class="upload-cta" onclick="openUploadModal()">＋ 上傳我的衣服</button></div>';
       const cats = [];
       items.forEach(i => { if (i.category && !cats.includes(i.category)) cats.push(i.category); });
 
@@ -765,8 +766,9 @@
           : `<button class="select-btn full ${isBorrowed ? 'checked' : ''}" onclick="onToggleWear('${escAttr(item.id)}')">${isBorrowed ? '✓ 我也要穿（已登記）' : '🤝 我要一起穿'}</button>`;
         return `
           <article class="w-card" data-record-id="${esc(item.id)}">
+            ${hasImg || item.fileId ? `<button type="button" class="w-photo-trigger" aria-label="查看${esc(item.name)}的照片" onclick="openWardrobeLightbox('${escAttr(item.id)}',this)"></button>` : ''}
             ${isOwner ? `<div class="w-card-menu">${cardMenuButton('wardrobe',item.id,item.name)}</div>` : ''}
-            <div class="w-photo-box" ${hasImg ? `onclick="openWardrobeLightbox('${escAttr(item.id)}')"` : ''}>
+            <div class="w-photo-box">
               ${hasImg ? `<img class="w-photo" src="${esc(item.image)}" alt="${esc(item.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><div class="w-photo-empty" style="display:none" aria-label="照片暫時無法載入">🧥</div>` : `<div class="w-photo-empty">🧥</div>`}
               <span class="w-owner-badge">${esc(item.owner)} 帶的</span>
             </div>
@@ -776,7 +778,7 @@
                 <h3 class="card-title">${esc(item.name)}</h3>
                 ${item.note ? `<div class="meta-list"><div class="meta-item"><span class="meta-icon">📝</span><span>${esc(item.note)}</span></div></div>` : ''}
               </div>
-              <div><div class="w-borrowers">${borrowersHtml}</div>${item.fileId?`<button class="mini-btn" onclick="V7.previewFile('${item.fileId}','衣物照片')">查看圖片</button>`:''}<div class="w-footer">${footerHtml}</div></div>
+              <div><div class="w-borrowers">${borrowersHtml}</div><div class="w-footer">${footerHtml}</div></div>
             </div>
           </article>`;
       }).join('') + '</div>';

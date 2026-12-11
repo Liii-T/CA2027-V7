@@ -1,7 +1,7 @@
 /* V7 beta controller: authenticated test API, local-first optimistic queue, explicit conflict resolution. */
 const V7=(()=>{
  const $=id=>document.getElementById(id), H=esc, A=escAttr, M=CA_MODEL;
- const NORMAL_SYNC=120000, LOW_DATA_SYNC=900000, RETRY_SYNC=1000, LIMIT=100*1024*1024;
+ const NORMAL_SYNC=30000, LOW_DATA_SYNC=300000, RETRY_SYNC=1000, LIMIT=100*1024*1024;
  const color=['#f4e3d1','#e3edda','#dbe9f6','#f1dfe9'];
  let settingsView='home',settingsScroll=0;
  let settingsReturnSelector='#global-user-btn';
@@ -33,7 +33,9 @@ const V7=(()=>{
  let health=null,session=null,base=null,meta=null,itinerary=null,projected=null,queue=[],seen=0,remember=true,epoch=0,busy=false,conflict='',conflictIndex=-1,lastError='',lastSync=0,lowData=false,files=new Map(),detailUrl=null;
  let autoSyncTimer=null,lastSyncAttempt=0,viewsPending=false,metadataPending=false;
  let syncing=false,syncPromise=null,localSave=null,persistTail=Promise.resolve(),lastErrorCode='',busyRetries=0;
- let pendingUpload=null;
+ let pendingUpload=null,detailSerial=0,fileCacheEpoch=0;
+ const previewFiles=new Map(),fileReads=new Map(),fileLinks=new Map();
+ const PREVIEW_LIMIT=32*1024*1024;
  const access=()=>document.body.dataset.access;
  const isMember=()=>access()==='member'&&!!session&&session.expires>Date.now();
  const memberId=()=>isMember()?session.member.id:'';
@@ -162,7 +164,7 @@ const V7=(()=>{
   finally{if($('v7-pin'))$('v7-pin').value='';setBusy(false)}
   if(run===epoch&&isMember()&&bootstrapUsed)void sync(false);
  }
- function closeDetail(){if(detailUrl)URL.revokeObjectURL(detailUrl);detailUrl=null;$('v7-detail').classList.remove('open');$('v7-detail-body').replaceChildren();document.body.style.overflow=''}
+ function closeDetail(){detailSerial++;if(detailUrl)URL.revokeObjectURL(detailUrl);detailUrl=null;$('v7-detail').classList.remove('open');$('v7-detail-body').replaceChildren();document.body.style.overflow=''}
  function closeSettings(){
   const wasInFront=settingsInFront();
   document.removeEventListener('focusin',containSettingsFocus);
@@ -172,11 +174,19 @@ const V7=(()=>{
   if(!document.querySelector('.modal-backdrop.open'))document.body.style.overflow='';
   if(wasInFront&&isMember())document.querySelector(settingsReturnSelector)?.focus({preventScroll:true});
  }
- async function resetPrivate(revoke=true,recovery=false){if(localSave)await localSave;const old=session,pending=queue.length?{member:old?.member.id,queue:M.clone(queue)}:null;++epoch;syncPromise=null;syncing=false;stopAutoSync();lastSyncAttempt=0;viewsPending=false;metadataPending=false;pendingUpload=null;session=null;base=null;projected=null;meta=null;itinerary=null;queue=[];conflict='';seen=0;files.clear();lastSync=0;lastError='';lastErrorCode='';busyRetries=0;closeDetail();closeSettings();v7ClearViews();MEMBERS=[];MEMBER_AVATARS={};DAY_REGION_MAP={};tripStart='';currentUser='';setAccess('locked');await persistTail.catch(()=>{});await CAStore.clearPrivate();if(recovery&&pending)await CAStore.put('private:recovery',pending);if(old&&revoke&&CAApi.online)try{await CAApi.request('logout',{},old)}catch(_){} }
+ async function resetPrivate(revoke=true,recovery=false){if(localSave)await localSave;const old=session,pending=queue.length?{member:old?.member.id,queue:M.clone(queue)}:null;++epoch;syncPromise=null;syncing=false;stopAutoSync();lastSyncAttempt=0;viewsPending=false;metadataPending=false;pendingUpload=null;session=null;base=null;projected=null;meta=null;itinerary=null;queue=[];conflict='';seen=0;files.clear();previewFiles.clear();fileReads.clear();fileLinks.clear();fileCacheEpoch++;lastSync=0;lastError='';lastErrorCode='';busyRetries=0;closeDetail();closeSettings();v7ClearViews();MEMBERS=[];MEMBER_AVATARS={};DAY_REGION_MAP={};tripStart='';currentUser='';setAccess('locked');await persistTail.catch(()=>{});await CAStore.clearPrivate();if(recovery&&pending)await CAStore.put('private:recovery',pending);if(old&&revoke&&CAApi.online)try{await CAApi.request('logout',{},old)}catch(_){} }
  async function leave(){if(busy)return;if(queue.length){notice('有待同步變更，請先同步或在待同步管理中明確撤銷。');return}if(session&&!CAApi.online){notice('請連線後登出，才能撤銷伺服器登入憑證。');return}if(session&&!confirm('切換身分會清除私人離線資料，雲端資料不受影響。'))return;setBusy(true);try{await resetPrivate();renderGate()}finally{setBusy(false)}}
  async function enterGuest(){if(busy||session||access()!=='locked')return;const held=await CAStore.get('private:recovery');if(queue.length||held?.queue?.length){notice('請先處理待同步資料，再切換訪客。');return}setBusy(true);try{await resetPrivate();let p;try{p=await CAApi.request('public');await CAStore.put('public:content',p)}catch(e){if(!['OFFLINE','TRANSPORT'].includes(e.code))throw e;p=await CAStore.get('public:content');if(!p)throw e}setAccess('guest');$('v7-public-content').innerHTML=(p.items||[]).map(it=>`<article class="v7-public-card"><span class="tag">${H(it.category)}</span><h3>${H(it.title)}</h3><p>${H(it.description)}</p></article>`).join('')||'<div class="state-box">尚無公開旅遊資料。</div>'}catch(e){renderGate();notice(e.message)}finally{setBusy(false)}}
  function backToGate(){$('v7-public-content').replaceChildren();renderGate();if(CAApi.online)refreshGate()}
- function status(){if(!isMember())return;const mode=conflict||lastError?'error':!CAApi.online?'offline':busy||syncing?'busy':queue.length?'pending':'ok',unread=base.history.filter(e=>e.seq>seen&&e.actor!==actor()).length;const label=conflict?'同步衝突':syncing?'背景同步中':busy?'處理中':lastError?lastErrorCode==='BUSY'?'等待同步':'同步失敗':queue.length?'待同步':!CAApi.online?'離線模式':CAApi.demo?'本機示意':health?.testOnly?'測試已同步':'已同步';const detail=[label,lastError,!CAApi.online?'目前離線':'',queue.length?queue.length+' 筆待同步':'', (CAApi.demo?'最後本機更新 ':'最後同步 ')+dateLabel(lastSync),unread?unread+' 則新動態':'','開啟設定與離線資料'].filter(Boolean).join(' · ');const el=$('v7-status'),hadFocus=el.contains(document.activeElement);el.innerHTML=`<button type="button" class="v7-status-button" data-status="${mode}" title="${H(detail)}" aria-label="${H(detail)}" onclick="V7.openSettings(this)"><span class="v7-status-dot" aria-hidden="true"></span><b>${label}</b>${unread?`<span class="v7-unread-count" aria-hidden="true">${unread>99?'99+':unread}</span>`:''}</button>`;if(hadFocus)el.querySelector('button').focus({preventScroll:true})}
+ function status(){
+  if(!isMember())return;
+  const mode=conflict||lastError?'error':!CAApi.online?'offline':busy||syncing?'busy':queue.length?'pending':'ok';
+  const label=conflict?'同步衝突':syncing?'背景同步中':busy?'處理中':lastError?lastErrorCode==='BUSY'?'等待同步':'同步失敗':queue.length?'待同步':!CAApi.online?'離線模式':CAApi.demo?'本機示意':health?.testOnly?'測試已同步':'已同步';
+  const detail=[label,lastError,!CAApi.online?'目前離線':'',queue.length?queue.length+' 筆待同步':'',(CAApi.demo?'最後本機更新 ':'最後同步 ')+dateLabel(lastSync),'開啟設定與離線資料'].filter(Boolean).join(' · ');
+  const el=$('v7-status'),hadFocus=el.contains(document.activeElement);
+  el.innerHTML=`<button type="button" class="v7-status-button" data-status="${mode}" title="${H(detail)}" aria-label="${H(detail)}" onclick="V7.openSettings(this)"><span class="v7-status-dot" aria-hidden="true"></span><b>${label}</b></button>`;
+  if(hadFocus)el.querySelector('button').focus({preventScroll:true});
+ }
  async function sync(manual=false){
   if(syncPromise)return syncPromise;
   if(!isMember()||busy)return;
@@ -251,36 +261,111 @@ const V7=(()=>{
  async function discardLast(){if(busy||!queue.length)return;if(syncing){notice('正在傳送待同步變更，請完成後再撤銷');return;}if(!confirm('撤銷最後一筆尚未確認同步的修改？若伺服器已接收，需在近期動態撤銷。'))return;queue.pop();project();await persist();updateViews();renderSettings();notice('已移除本機待同步操作')}
  async function resolveConflict(keep){if(busy||!queue.length||!conflict)return;if(syncing){notice('正在取得最新資料，請稍後再處理衝突');return;}if(conflictIndex!==0){notice('請先同步前面的待同步操作，再處理衝突');return}if(keep){if(!CAApi.online){notice('請連線後確認衝突');return}if(!confirm('確認以這筆本機修改覆寫最新版本的相關欄位？'))return;const op=queue[0],rebased={...op,opId:'op-'+uid(),edits:op.edits.map(e=>({...e,baseRev:M.get(base,e.kind,e.id)?.rev||0}))};try{M.apply(base,rebased,actor());queue[0]=rebased}catch(e){notice(e.message);return}}else{if(!confirm('捨棄第一筆衝突操作，保留其他待同步項目？'))return;queue.shift()}project();await persist();updateViews();if(CAApi.online&&!conflict)await sync(true);renderSettings()}
  function referenced(id){return ['tickets','wardrobe','expenses'].some(k=>M.active(projected,k).some(x=>x.fileId===id||x.fileIds?.includes(id)))}
- async function pruneFiles(){for(const [id,f] of [...files]){const r=M.get(projected,'files',id);if(!r||r.deleted||!referenced(id)||r.fileRevision!==f.revision){files.delete(id);await CAStore.del('private:file:'+id)}}}
+ function currentFile(id,file){const record=projected&&M.get(projected,'files',id);return !!(isMember()&&record&&!record.deleted&&referenced(id)&&record.fileRevision===file?.revision)}
+ async function pruneFiles(){
+  for(const [id,file]of [...files])if(!currentFile(id,file)){files.delete(id);await CAStore.del('private:file:'+id)}
+  for(const [id,file]of previewFiles)if(!currentFile(id,file))previewFiles.delete(id);
+  for(const [id,file]of fileLinks)if(!currentFile(id,file))fileLinks.delete(id);
+ }
  function totalBytes(){return bytes({base,queue,meta,itinerary})+[...files.values()].reduce((s,f)=>s+f.blob.size,0)}
  function fileSaved(id){const r=projected&&M.get(projected,'files',id),f=files.get(id);return !!(isMember()&&r&&f?.revision===r.fileRevision&&f.blob?.size)}
  function ticketFile(id){return M.get(projected,'tickets',id)?.fileId||''}
  function hasTicket(id){return fileSaved(ticketFile(id))}
- async function fetchFile(id,save=false){if(!isMember()||!referenced(id))throw Error('找不到檔案');if(fileSaved(id))return files.get(id);if(!CAApi.online)throw Error('尚未保存離線副本');if(save&&(!remember||!CAStore.durable)&&!CAApi.demo)throw Error('需要啟用持久本機儲存');const run=epoch,r=await CAApi.request('file',{id},session);if(run!==epoch||!isMember())throw Error('身分已切換');const info=M.get(projected,'files',id);if(info.fileRevision!==r.revision||!['application/pdf','image/jpeg','image/png','image/webp'].includes(r.mime))throw Error('檔案版本或格式不正確');const arr=Uint8Array.from(atob(r.base64),c=>c.charCodeAt(0));if(arr.length>8*1048576)throw Error('單檔上限 8 MB');const f={blob:new Blob([arr],{type:r.mime}),revision:r.revision,name:r.name};if(save){if(totalBytes()+f.blob.size>LIMIT)throw Error('超過 100 MB 容量目標，請清理附件');await CAStore.put('private:file:'+id,f);files.set(id,f)}return f}
+ function rememberPreview(id,file){
+  previewFiles.delete(id);previewFiles.set(id,file);
+  let total=[...previewFiles.values()].reduce((sum,item)=>sum+item.blob.size,0);
+  while(total>PREVIEW_LIMIT&&previewFiles.size){const oldest=previewFiles.keys().next().value;total-=previewFiles.get(oldest).blob.size;previewFiles.delete(oldest)}
+ }
+ async function fetchFile(id,save=false){
+  const info=projected&&M.get(projected,'files',id);
+  if(!isMember()||!info||info.deleted||!referenced(id))throw Error('找不到檔案');
+  if(fileSaved(id))return files.get(id);
+  if(save&&(!remember||!CAStore.durable)&&!CAApi.demo)throw Error('需要啟用持久本機儲存');
+  const run=epoch,revision=info.fileRevision,cacheRun=fileCacheEpoch;
+  let file=previewFiles.get(id);
+  if(!currentFile(id,file))file=null;
+  if(!file){
+   if(!CAApi.online)throw Error('尚未保存離線副本');
+   let read=fileReads.get(id);
+   if(!read||read.revision!==revision||read.epoch!==run){
+    read={revision,epoch:run};
+    read.promise=(async()=>{
+     const reply=await CAApi.request('file',{id},session);
+     if(run!==epoch||!isMember())throw Error('身分已切換');
+     if(reply.revision!==revision||!currentFile(id,reply)||!['application/pdf','image/jpeg','image/png','image/webp'].includes(reply.mime))throw Error('檔案版本或格式已更新，請重新預覽');
+     const bytes=Uint8Array.from(atob(reply.base64),char=>char.charCodeAt(0));
+     if(bytes.length>8*1048576)throw Error('單檔上限 8 MB');
+     const loaded={blob:new Blob([bytes],{type:reply.mime}),revision:reply.revision,name:reply.name};
+     if(cacheRun===fileCacheEpoch)rememberPreview(id,loaded);
+     return loaded;
+    })().finally(()=>{if(fileReads.get(id)===read)fileReads.delete(id)});
+    fileReads.set(id,read);
+   }
+   file=await read.promise;
+  }else rememberPreview(id,file);
+  if(run!==epoch||!currentFile(id,file))throw Error('身分或檔案版本已更新');
+  if(save&&!fileSaved(id)){
+   if(totalBytes()+file.blob.size>LIMIT)throw Error('超過 100 MB 容量目標，請清理附件');
+   const write=persistTail.catch(()=>{}).then(async()=>{if(run!==epoch)throw Error('身分已切換');await CAStore.put('private:file:'+id,file)});
+   persistTail=write;await write;
+   if(run!==epoch)throw Error('身分已切換');
+   files.set(id,file);
+  }
+  return file;
+ }
  async function toggleFile(id){if(busy)return;setBusy(true);try{if(fileSaved(id)){if(!confirm('移除此裝置的離線副本？'))return;await CAStore.del('private:file:'+id);files.delete(id);notice('✓ 已移除離線副本')}else{await fetchFile(id,true);notice(CAStore.durable?'✓ 已保存，可離線查看':'示範暫存，本次開啟可離線查看')}updateViews()}catch(e){notice(e.message)}finally{setBusy(false)}}
  const toggleTicket=id=>toggleFile(ticketFile(id));
  async function downloadAll(){if(busy||!isMember())return;const ids=[...new Set(M.active(projected,'tickets').map(t=>t.fileId).filter(id=>id&&!fileSaved(id)))];if(!ids.length){notice('所有可用憑證已保存');return}if(!confirm(`下載 ${ids.length} 份不同檔案，約 ${formatBytes(ids.reduce((s,id)=>s+(M.get(projected,'files',id)?.size||0),0))}，建議使用 Wi-Fi。`))return;setBusy(true);let n=0;try{for(const id of ids){await fetchFile(id,true);n++;notice(`已保存 ${n}/${ids.length}`)}updateViews()}catch(e){notice(e.message)}finally{setBusy(false)}}
- async function previewFile(id,title='附件'){if(busy)return;setBusy(true);try{const f=await fetchFile(id);closeDetail();closeEditor();detailUrl=URL.createObjectURL(f.blob);$('v7-detail-title').textContent=title;$('v7-detail-body').innerHTML=`<div class="v7-note">${fileSaved(id)?'已從本機讀取 · 不使用網路':'線上預覽 · 尚未離線保存'}</div>${f.blob.type==='application/pdf'?`<iframe class="v7-preview-frame" src="${H(detailUrl)}" title="PDF 預覽"></iframe>`:`<img src="${H(detailUrl)}" alt="附件" style="width:100%;object-fit:contain;max-height:55vh;border-radius:12px">`}<a href="${H(detailUrl)}" download="${H(f.name)}" class="ticket-btn primary">${fileDownloadIcon}另存原檔</a><a href="${H(detailUrl)}" target="_blank" rel="noopener" class="ticket-btn">在新視窗開啟</a>`;$('v7-detail').classList.add('open');document.body.style.overflow='hidden'}catch(e){notice(e.message)}finally{setBusy(false)}}
+ async function previewFile(id,title='附件',options={}){
+  if(!isMember()){notice('請先登入');return}
+  closeDetail();closeEditor();const serial=detailSerial,run=epoch;
+  const cached=currentFile(id,previewFiles.get(id));
+  $('v7-detail-title').textContent=title;
+  $('v7-detail-body').innerHTML='<div class="state-box" role="status"><div class="spinner"></div>正在載入附件，可隨時關閉。</div>';
+  $('v7-detail').classList.add('open');document.body.style.overflow='hidden';
+  const stillOpen=()=>run===epoch&&serial===detailSerial&&isMember()&&$('v7-detail').classList.contains('open');
+  try{
+   const file=await fetchFile(id);
+   if(!stillOpen())return;
+   detailUrl=URL.createObjectURL(file.blob);
+   $('v7-detail-body').innerHTML=`<div class="v7-note">${fileSaved(id)?'已從離線副本讀取':cached?'已從本次預覽快取讀取':'線上預覽 · 尚未離線保存'}</div>${file.blob.type==='application/pdf'?`<iframe class="v7-preview-frame" src="${H(detailUrl)}" title="PDF 預覽"></iframe>`:`<img src="${H(detailUrl)}" alt="${H(title)}" style="width:100%;height:auto;object-fit:contain;border-radius:12px">`}${options.imageOnly?'':`<a href="${H(detailUrl)}" download="${H(file.name)}" class="ticket-btn primary">${fileDownloadIcon}另存原檔</a><a href="${H(detailUrl)}" target="_blank" rel="noopener" class="ticket-btn">在新視窗開啟</a>`}`;
+  }catch(error){
+   if(stillOpen())$('v7-detail-body').innerHTML=`<p class="v7-error" role="alert">${H(error.message)}</p><button type="button" class="ticket-btn" onclick="V7.previewFile('${A(id)}','${A(title)}',{imageOnly:${options.imageOnly===true}})">重新載入</button>`;
+  }
+ }
  function previewTicket(id){const r=M.get(projected,'tickets',id);if(r?.fileId)previewFile(r.fileId,r.title);else notice('尚未附檔')}
  async function prepareWardrobe(file){const url=URL.createObjectURL(file);try{const im=new Image();im.src=url;await im.decode();const draw=(max,quality)=>{const scale=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*scale));c.height=Math.max(1,Math.round(im.height*scale));const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(im,0,0,c.width,c.height);return c.toDataURL('image/jpeg',quality)};let thumbnail=draw(256,.72);if(thumbnail.length>42000)thumbnail=draw(192,.58);if(thumbnail.length>42000)thumbnail='';const raw=draw(1600,.83);const arr=Uint8Array.from(atob(raw.split(',')[1]),x=>x.charCodeAt(0));return {file:new File([arr],file.name.replace(/\.[^.]+$/,'')+'.jpg',{type:'image/jpeg'}),thumbnail}}finally{URL.revokeObjectURL(url)}}
+ function originalFileUrl(id){
+  const file=projected&&M.get(projected,'files',id);
+  if(!isMember()||!file||file.deleted||!referenced(id))return '';
+  const held=fileLinks.get(id);if(currentFile(id,held))return held.url;
+  if(CAApi.demo||health?.source!=='google-sheets'||health?.testOnly!==false)return '';
+  // Live SheetBridge writes this exact revision format from Drive metadata.
+  // Older/unknown formats fall back to the authenticated fileLink endpoint.
+  const match=/^([A-Za-z0-9_-]{20,150})-([0-9]{13})$/.exec(file.fileRevision||'');
+  if(!match||id.startsWith('drive-file-')&&id.slice(11)!==match[1])return '';
+  return 'https://drive.google.com/file/d/'+match[1]+'/view';
+ }
+ function ticketOriginalUrl(id){const ticket=projected&&M.get(projected,'tickets',id);return ticket&&!ticket.deleted?originalFileUrl(ticket.fileId):''}
  async function openTicketOriginal(id){
   const ticket=M.get(projected,'tickets',id);
   if(!isMember()||!ticket?.fileId){notice('尚未附檔');return}
   if(CAApi.demo){await previewFile(ticket.fileId,ticket.title+' · 本機原檔');return}
-  const tab=window.open('about:blank','_blank');
-  if(tab)tab.opener=null;
-  const run=epoch;
+  const direct=ticketOriginalUrl(id);
+  if(direct){window.open(direct,'_blank','noopener,noreferrer');return}
+  closeDetail();closeEditor();const run=epoch,serial=detailSerial,revision=M.get(projected,'files',ticket.fileId)?.fileRevision;
+  $('v7-detail-title').textContent='開啟原檔';
+  $('v7-detail-body').innerHTML='<div class="state-box" role="status"><div class="spinner"></div>正在取得 Google Drive 原檔連結…</div>';
+  $('v7-detail').classList.add('open');document.body.style.overflow='hidden';
   try{
    const reply=await CAApi.request('fileLink',{id:ticket.fileId},session);
-   if(run!==epoch||!isMember())throw Error('身分已切換');
+   if(run!==epoch||!currentFile(ticket.fileId,{revision}))throw Error('身分或檔案版本已更新');
    if(!/^https:\/\/drive\.google\.com\/file\/d\/[A-Za-z0-9_-]+\/view$/.test(reply?.url||''))throw Error('原檔連結格式不正確');
-   if(tab)tab.location.replace(reply.url);
-   else{
-    $('v7-detail-title').textContent='開啟原檔';
+   fileLinks.set(ticket.fileId,{revision,url:reply.url});
+   if(serial===detailSerial&&$('v7-detail').classList.contains('open')){
     $('v7-detail-body').innerHTML=`<a class="ticket-btn primary" href="${H(reply.url)}" target="_blank" rel="noopener noreferrer">在 Google Drive 開啟原檔</a>`;
-    $('v7-detail').classList.add('open');
    }
-  }catch(error){tab?.close();notice(error.message)}
+  }catch(error){if(run===epoch&&serial===detailSerial&&$('v7-detail').classList.contains('open'))$('v7-detail-body').innerHTML=`<p class="v7-error" role="alert">${H(error.message)}</p>`}
  }
  async function upload(kind,id,file){
   if(!file)return;
@@ -317,7 +402,7 @@ const V7=(()=>{
    throw e;
   }finally{setBusy(false)}
  }
- async function clearFiles(){if(busy)return;if(!confirm('清除所有本機附件？不會刪除雲端檔案或待同步修改。'))return;for(const id of [...files.keys()])await CAStore.del('private:file:'+id);files.clear();updateViews();notice('✓ 已清除附件')}
+ async function clearFiles(){if(busy)return;if(!confirm('清除所有本機附件？不會刪除雲端檔案或待同步修改。'))return;for(const id of [...files.keys()])await CAStore.del('private:file:'+id);files.clear();previewFiles.clear();fileReads.clear();fileCacheEpoch++;updateViews();notice('✓ 已清除附件')}
  async function markRead(){seen=base.seq;await persist();status();renderSettings()}
  function renderSettings(){
   if(!isMember())return;
@@ -325,7 +410,7 @@ const V7=(()=>{
   if(settingsView==='activity')renderActivity();else renderSettingsHome();
   if(settingsInFront()&&(key||!$('v7-settings').contains(document.activeElement)))focusSettings(key);
  }
- function renderSettingsHome(){$('v7-settings-title').textContent='設定與離線資料';$('v7-settings-back').hidden=true;const pending=queue.length,unread=base.history.filter(e=>e.seq>seen&&e.actor!==actor()).length; const settingsBody=$('v7-settings-body'),previousScroll=settingsBody.scrollTop;settingsBody.innerHTML=`<div class="v7-set-group"><div class="v7-set-row"><span><b>${H(session.member.label)}</b><small>${health?.pinRequired===false?'角色登入':'個人 PIN 已驗證'}${remember?' · 記住裝置':''}</small></span>${memberAvatar('settings')}</div><div class="v7-set-row"><span><b>${CAApi.online?'網路已連線':'離線模式'}</b><small>${CAApi.demo?'本機示意資料 · 最後更新':health?.testOnly?'隔離測試資料 · 最後同步':'Google Sheet · 最後同步'} ${H(dateLabel(lastSync))}</small></span><button class="mini-btn" data-settings-key="sync" onclick="V7.sync(true)" data-v7-busy>同步</button></div>${lastError?`<div class="v7-set-row"><p class="v7-error" role="status">${H(lastError)}</p></div>`:''}${CAApi.settingsControl?`<button class="v7-action" data-settings-key="network" onclick="CAApi.settingsControl.activate()">${H(CAApi.settingsControl.label)} <span>›</span></button>`:''}</div><div class="v7-set-group"><div class="v7-set-row"><span><b>節省流量模式</b><small id="v7-low-data-description">每 ${intervalLabel()} 自動更新；也可點 Header 的同步按鈕立即更新。</small></span><button type="button" class="v7-toggle" role="switch" aria-label="節省流量模式" aria-checked="${lowData}" aria-describedby="v7-low-data-description" data-settings-key="low-data" onclick="V7.toggleLowData()"><span class="v7-toggle-track" aria-hidden="true"><span class="v7-toggle-thumb"></span></span></button></div></div><div class="v7-storage-hero"><small>本機管理容量（不含系統快取）</small><span class="v7-storage-number">${formatBytes(totalBytes())}</span><div class="v7-storage-bar"><span style="width:${Math.min(100,totalBytes()/LIMIT*100)}%"></span></div><small>100 MB 目標 · ${CAStore.durable&&remember?'持久儲存':'本次頁面暫存，不保證重開保留'}</small></div><div class="v7-set-group"><div class="v7-set-row"><span>離線附件<small>${files.size} 個不同檔案</small></span><b>${formatBytes([...files.values()].reduce((s,f)=>s+f.blob.size,0))}</b></div><button class="v7-action" data-settings-key="download" onclick="V7.downloadAll()">全部憑證離線保存 ${fileDownloadIcon}</button><button class="v7-action danger" data-settings-key="clear-files" onclick="V7.clearFiles()">清除離線附件 <span>›</span></button></div><div class="v7-set-group"><div class="v7-set-row"><span><b>待同步管理</b><small>${pending} 筆 · ${conflict?H(conflict):'變更保留在本機'}</small></span></div>${queue.map((op,i)=>`<div class="v7-set-row"><span>${i+1}. ${H(kindLabel(op.edits[0].kind))}<small>${H(op.edits[0].patch?.title||op.edits[0].patch?.name||'修改紀錄')}</small></span></div>`).join('')}${pending?'<button class="v7-action" data-settings-key="discard" onclick="V7.discardLast()">撤銷最後一筆待同步操作</button>':''}${conflict?'<div class="v7-set-row"><button class="sheet-btn-sec" data-settings-key="cloud" onclick="V7.resolveConflict(false)">採用雲端版本</button><button class="submit-btn" data-settings-key="local" onclick="V7.resolveConflict(true)">確認保留本機修改</button></div>':''}</div><div class="v7-set-group"><button type="button" class="v7-action v7-activity-entry" data-settings-key="activity" onclick="V7.openActivity()"><span><b>近期動態</b><small>${unread?unread+' 則未讀':'查看操作紀錄'}</small></span><span class="v7-activity-trailing">${unread?`<span class="v7-activity-count">${unread>99?'99+':unread}</span>`:''}<span aria-hidden="true">›</span></span></button></div><div class="v7-set-group"><button class="v7-action danger" data-settings-key="logout" onclick="V7.logout()">登出／切換旅伴 <span>›</span></button></div><div class="v7-note">${CAApi.demo?'本機示意資料，不會讀寫 Google Sheet。':health?.testOnly?'隔離測試資料，不會讀寫正式旅行表。':''}重要憑證另存至 iPhone「檔案」。系統可能清理儲存資料；登出前請先完成同步。${window.CAUpdates?.release?`<br>介面版本 ${H(window.CAUpdates.release)}`:''}</div>`;settingsBody.scrollTop=previousScroll}
+ function renderSettingsHome(){$('v7-settings-title').textContent='設定與離線資料';$('v7-settings-back').hidden=true;const pending=queue.length,unread=base.history.filter(e=>e.seq>seen&&e.actor!==actor()).length; const settingsBody=$('v7-settings-body'),previousScroll=settingsBody.scrollTop;settingsBody.innerHTML=`<div class="v7-set-group"><div class="v7-set-row"><span><b>${H(session.member.label)}</b><small>${health?.pinRequired===false?'角色登入':'個人 PIN 已驗證'}${remember?' · 記住裝置':''}</small></span>${memberAvatar('settings')}</div><div class="v7-set-row"><span><b>${CAApi.online?'網路已連線':'離線模式'}</b><small>${CAApi.demo?'本機示意資料 · 最後更新':health?.testOnly?'隔離測試資料 · 最後同步':'Google Sheet · 最後同步'} ${H(dateLabel(lastSync))}</small></span><button class="mini-btn" data-settings-key="sync" onclick="V7.sync(true)" data-v7-busy>同步</button></div>${lastError?`<div class="v7-set-row"><p class="v7-error" role="status">${H(lastError)}</p></div>`:''}${CAApi.settingsControl?`<button class="v7-action" data-settings-key="network" onclick="CAApi.settingsControl.activate()">${H(CAApi.settingsControl.label)} <span>›</span></button>`:''}</div><div class="v7-set-group"><div class="v7-set-row"><span><b>節省流量模式</b><small id="v7-low-data-description">每 ${intervalLabel()} 自動更新；也可點 Header 的同步按鈕立即更新。</small></span><button type="button" class="v7-toggle" role="switch" aria-label="節省流量模式" aria-checked="${lowData}" aria-describedby="v7-low-data-description" data-settings-key="low-data" onclick="V7.toggleLowData()"><span class="v7-toggle-track" aria-hidden="true"><span class="v7-toggle-thumb"></span></span></button></div></div><div class="v7-storage-hero"><small>本機管理容量（不含系統快取）</small><span class="v7-storage-number">${formatBytes(totalBytes())}</span><div class="v7-storage-bar"><span style="width:${Math.min(100,totalBytes()/LIMIT*100)}%"></span></div><small>100 MB 目標 · ${CAStore.durable&&remember?'持久儲存':'本次頁面暫存，不保證重開保留'}</small></div><div class="v7-set-group"><div class="v7-set-row"><span>離線附件<small>${files.size} 個不同檔案</small></span><b>${formatBytes([...files.values()].reduce((s,f)=>s+f.blob.size,0))}</b></div><button class="v7-action" data-settings-key="download" onclick="V7.downloadAll()">全部憑證離線保存 ${fileDownloadIcon}</button><button class="v7-action danger" data-settings-key="clear-files" onclick="V7.clearFiles()">清除離線附件 <span>›</span></button></div>${pending||conflict||lastError?`<div class="v7-set-group"><div class="v7-set-row"><span><b>待同步管理</b><small>${pending} 筆 · ${conflict?H(conflict):'變更保留在本機'}</small></span></div>${queue.map((op,i)=>`<div class="v7-set-row"><span>${i+1}. ${H(kindLabel(op.edits[0].kind))}<small>${H(op.edits[0].patch?.title||op.edits[0].patch?.name||'修改紀錄')}</small></span></div>`).join('')}${pending?'<button class="v7-action" data-settings-key="discard" onclick="V7.discardLast()">撤銷最後一筆待同步操作</button>':''}${conflict?'<div class="v7-set-row"><button class="sheet-btn-sec" data-settings-key="cloud" onclick="V7.resolveConflict(false)">採用雲端版本</button><button class="submit-btn" data-settings-key="local" onclick="V7.resolveConflict(true)">確認保留本機修改</button></div>':''}</div>`:''}<div class="v7-set-group"><button type="button" class="v7-action v7-activity-entry" data-settings-key="activity" onclick="V7.openActivity()"><span><b>近期動態</b><small>${unread?unread+' 則未讀':'查看操作紀錄'}</small></span><span class="v7-activity-trailing">${unread?`<span class="v7-activity-count">${unread>99?'99+':unread}</span>`:''}<span aria-hidden="true">›</span></span></button></div><div class="v7-set-group"><button class="v7-action danger" data-settings-key="logout" onclick="V7.logout()">登出／切換旅伴 <span>›</span></button></div><div class="v7-note">${CAApi.demo?'本機示意資料，不會讀寫 Google Sheet。':health?.testOnly?'隔離測試資料，不會讀寫正式旅行表。':''}重要憑證另存至 iPhone「檔案」。系統可能清理儲存資料；登出前請先完成同步。${window.CAUpdates?.release?`<br>介面版本 ${H(window.CAUpdates.release)}`:''}</div>`;settingsBody.scrollTop=previousScroll}
  function renderActivity(){if(!isMember())return;const unread=base.history.filter(e=>e.seq>seen&&e.actor!==actor()).length;const body=$('v7-settings-body'),top=body.scrollTop;$('v7-settings-title').textContent='近期動態';$('v7-settings-back').hidden=false;body.innerHTML=`<div class="v7-set-group"><div class="v7-set-row"><b>近期動態 · ${unread} 則未讀</b><button class="mini-btn" data-settings-key="mark-read" onclick="V7.markRead()">全部已讀</button></div>${[...base.history].reverse().slice(0,20).map(e=>`<div class="v7-set-row"><span>${e.seq>seen&&e.actor!==actor()?'● ':''}<b>${H(label(e.actor))} ${H(e.undoOf?'撤銷':e.action)} ${H(kindLabel(e.kind))}</b><small>${H(e.title)} · ${H(dateLabel(e.time))}</small></span>${e.actor===actor()&&!e.undoOf&&!base.history.some(x=>x.undoOf===String(e.seq))?`<button class="mini-btn" data-settings-key="undo-${e.seq}" onclick="V7.undo(${e.seq})">撤銷</button>`:''}</div>`).join('')||'<div class="v7-set-row">尚無操作紀錄</div>'}</div>`;body.scrollTop=top}
  function openActivity(){if(!isMember())return;settingsScroll=$('v7-settings-body').scrollTop;settingsView='activity';renderSettings();$('v7-settings-body').scrollTop=0;focusSettings()}
  function backSettings(){if(!isMember())return;settingsView='home';renderSettings();$('v7-settings-body').scrollTop=settingsScroll;focusSettings('activity')}
@@ -341,9 +426,9 @@ const V7=(()=>{
  }
  async function toggleLowData(){
   const next=!lowData;
-  if(!confirm(next?'開啟節省流量模式？自動更新將改為每 15 分鐘一次，仍可使用 Header 的同步按鈕立即更新。':'關閉節省流量模式？自動更新將恢復每 2 分鐘一次，仍可手動同步。'))return;
+  if(!confirm(next?'開啟節省流量模式？自動更新將改為每 5 分鐘一次，仍可使用 Header 的同步按鈕立即更新。':'關閉節省流量模式？自動更新將恢復每 30 秒一次，仍可手動同步。'))return;
   const previous=lowData;lowData=next;
-  try{await persist();renderSettings();scheduleAutoSync();notice(lowData?'已開啟省流模式 · 每 15 分鐘更新':'已關閉省流模式 · 每 2 分鐘更新')}
+  try{await persist();renderSettings();scheduleAutoSync();notice(lowData?'已開啟省流模式 · 每 5 分鐘更新':'已關閉省流模式 · 每 30 秒更新')}
   catch(error){lowData=previous;renderSettings();notice('無法儲存設定，請再試一次')}
  }
  function connectionChanged(){
@@ -353,6 +438,6 @@ const V7=(()=>{
  async function init(){await CAStore.ready();health=await CAStore.get('public:health');const p=await CAStore.get('private:state');if(!CAApi.demo&&p?.session?.expires>Date.now()&&p.base&&p.meta){({session,base,meta,itinerary,queue,seen,lastSync}=p);lowData=p.lowData===true;queue=queue||[];remember=true;project();for(const k of await CAStore.keys())if(String(k).startsWith('private:file:')){const f=await CAStore.get(k);if(f?.blob instanceof Blob)files.set(String(k).slice(13),f)}setAccess('member');v7Activate(meta,session.member);status();if(CAApi.online)sync(false)}else{const recovery=p?.queue?.length?{member:p.session.member.id,queue:p.queue}:await CAStore.get('private:recovery');await CAStore.clearPrivate();if(recovery&&!CAApi.demo)await CAStore.put('private:recovery',recovery);renderGate();if(CAApi.online)await refreshGate()}}
  function checkSession(){if(busy)return;if(session&&session.expires<=Date.now()){resetPrivate(false,true).then(renderGate);return}status();if(canAutoSync()){if(viewsPending&&!interactionActive())updateViews();sync(false)}scheduleAutoSync()}
  window.addEventListener('online',connectionChanged);window.addEventListener('offline',connectionChanged);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAutoSync();else checkSession()});window.addEventListener('pageshow',checkSession);window.addEventListener('pagehide',stopAutoSync);
- return {readOnly:false,preparePageUpdate,refreshViews:updateViews,isMember,memberId,memberAvatar,label,data,meta:()=>meta,itinerary:()=>itinerary,uid,edit,submit,init,renderGate,refreshGate,selectMember,login,enterGuest,backToGate,logout:leave,openSettings,closeSettings,openActivity,backSettings,settingsBackOrClose,closeDetail,sync,hasTicket,toggleTicket,previewTicket,openTicketOriginal,downloadAll,fileSaved,toggleFile,previewFile,upload,clearFiles,discardLast,resolveConflict,undo,markRead,toggleLowData,readOnlyNotice:()=>notice('請先登入'),get busy(){return busy},get syncing(){return syncing}};
+ return {readOnly:false,preparePageUpdate,refreshViews:updateViews,isMember,memberId,memberAvatar,label,data,meta:()=>meta,itinerary:()=>itinerary,uid,edit,submit,init,renderGate,refreshGate,selectMember,login,enterGuest,backToGate,logout:leave,openSettings,closeSettings,openActivity,backSettings,settingsBackOrClose,closeDetail,sync,hasTicket,toggleTicket,previewTicket,ticketOriginalUrl,openTicketOriginal,downloadAll,fileSaved,toggleFile,previewFile,upload,clearFiles,discardLast,resolveConflict,undo,markRead,toggleLowData,readOnlyNotice:()=>notice('請先登入'),get busy(){return busy},get syncing(){return syncing}};
 })();
 window.addEventListener('DOMContentLoaded',()=>V7.init().catch(e=>{document.getElementById('v7-gate-error').textContent=e.message||'初始化失敗'}));
