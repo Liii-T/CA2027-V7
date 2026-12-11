@@ -22,7 +22,42 @@ const getv=(f,k)=>String(f.get(k)||'').trim();
 const getn=(f,k)=>Number(f.get(k)||0);
 let editorSerial=0,editorAction=null;
 function closeEditor(){editorSerial++;editorAction=null;const el=$v('v7-editor');el?.classList.remove('open');if($v('v7-editor-form')){$v('v7-editor-form').oninput=null;$v('v7-editor-form').onsubmit=null;$v('v7-editor-form').replaceChildren();}$v('v7-editor-error').textContent='';document.body.style.overflow=''}
-function editor(title,body,save=null,actionLabel='儲存',after=null){if(!V7.isMember())return;closeEditor();V7.closeDetail();const serial=editorSerial;editorAction=save;$v('v7-editor-title').textContent=title;$v('v7-editor-form').innerHTML=body;$v('v7-editor-save').hidden=!save;$v('v7-editor-save').textContent=actionLabel;$v('v7-editor-save').classList.remove('cancel-confirm');$v('v7-editor-error').textContent='';$v('v7-editor').classList.add('open');document.body.style.overflow='hidden';const form=$v('v7-editor-form');form.onsubmit=async e=>{e.preventDefault();if(!editorAction||V7.busy||serial!==editorSerial)return;const button=$v('v7-editor-save');button.disabled=true;$v('v7-editor-error').textContent='';try{const result=await save(new FormData(form),form);if(serial===editorSerial){closeEditor();if(after)after(result)}}catch(err){if(serial===editorSerial)$v('v7-editor-error').textContent=err.message||String(err);else showToast(err.message)}finally{button.disabled=false}};return form}
+function editor(title,body,save=null,actionLabel='儲存',after=null){
+ if(!V7.isMember())return;
+ closeEditor();V7.closeDetail();
+ const serial=editorSerial,form=$v('v7-editor-form'),button=$v('v7-editor-save');
+ let saving=false;
+ editorAction=save;$v('v7-editor-title').textContent=title;form.innerHTML=body;
+ button.hidden=!save;button.disabled=false;button.textContent=actionLabel;
+ button.removeAttribute('aria-busy');button.classList.remove('cancel-confirm');
+ $v('v7-editor-error').textContent='';$v('v7-editor').classList.add('open');document.body.style.overflow='hidden';
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  if(!save||saving||serial!==editorSerial)return;
+  saving=true;button.disabled=true;button.textContent='處理中…';button.setAttribute('aria-busy','true');
+  $v('v7-editor-error').textContent='';
+  try{
+   // The write API reports a concrete error if saving is unavailable. A background
+   // sync must never make a form silently ignore its confirmation button.
+   const result=await save(new FormData(form),form);
+   if(serial===editorSerial){
+    closeEditor();
+    // The local write is already durable. Show it even if a Sheet request is
+    // still running; submit() deliberately postpones renders while typing.
+    if(V7.isMember())V7.refreshViews();
+    if(after)after(result);
+   }
+  }catch(err){
+   if(serial===editorSerial)$v('v7-editor-error').textContent=err.message||String(err);
+   else showToast(err.message||String(err));
+  }finally{
+   saving=false;
+   // A previous editor may finish after another form has opened on this button.
+   if(serial===editorSerial){button.disabled=false;button.textContent=actionLabel;button.removeAttribute('aria-busy')}
+  }
+ };
+ return form;
+}
 async function doEdits(edits,after){try{await V7.submit(edits);after?.()}catch(e){showToast(e.message)}}
 function askRemove(kind,id){const r=rec(kind,id);if(!r||r.deleted||!confirm('確定刪除這筆紀錄？可從近期動態安全撤銷。'))return;doEdits([removeRec(kind,r)],closeEditor)}
 const deleteButton=(kind,r)=>r?`<button type="button" class="sheet-btn-danger" onclick="askRemove('${kind}','${r.id}')">刪除${kindLabel(kind)}</button>`:'';

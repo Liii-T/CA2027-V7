@@ -756,7 +756,7 @@
         const catSt = getCatStyle(item.category);
         const isOwner = item.owner === currentUser;
         const isBorrowed = (item.borrowers || []).includes(currentUser);
-        const hasImg = item.image && /^data:image\/(?:svg\+xml|png|jpeg|webp);base64,/.test(item.image);
+        const hasImg = typeof item.image === 'string' && (/^https:\/\/[^\s<>"']+$/.test(item.image) || /^data:image\/(?:svg\+xml|png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(item.image));
         const borrowersHtml = (item.borrowers && item.borrowers.length) ? `<span>一起穿：</span>` + item.borrowers.map(b => `<span class="borrower-tag">${esc(b)}</span>`).join('') : `<span>目前還沒人登記一起穿</span>`;
         const footerHtml = isOwner
           ? `<span class="w-mine-tag">👑 ${esc(currentUser)} 帶的</span>`
@@ -765,7 +765,7 @@
           <article class="w-card" data-record-id="${esc(item.id)}">
             ${isOwner ? `<div class="w-card-menu">${cardMenuButton('wardrobe',item.id,item.name)}</div>` : ''}
             <div class="w-photo-box" ${hasImg ? `onclick="openWardrobeLightbox('${escAttr(item.id)}')"` : ''}>
-              ${hasImg ? `<img class="w-photo" src="${esc(item.image)}" alt="${esc(item.name)}" loading="lazy" referrerpolicy="no-referrer">` : `<div class="w-photo-empty">🧥</div>`}
+              ${hasImg ? `<img class="w-photo" src="${esc(item.image)}" alt="${esc(item.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><div class="w-photo-empty" style="display:none" aria-label="照片暫時無法載入">🧥</div>` : `<div class="w-photo-empty">🧥</div>`}
               <span class="w-owner-badge">${esc(item.owner)} 帶的</span>
             </div>
             <div class="w-body">

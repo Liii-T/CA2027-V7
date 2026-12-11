@@ -184,3 +184,12 @@ body:not([data-access=locked]) .gate-scene { display: none; }
 @media (prefers-reduced-motion:reduce) {
   .swipe-content { transition: none; }
 }
+.v7-toggle { flex: 0 0 48px; width: 48px; min-height: 44px; padding: 8px 2px; display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; cursor: pointer; }
+.v7-toggle-track { display: block; width: 44px; height: 26px; padding: 3px; border-radius: 16px; background: #d4d4d8; transition: background .16s ease; }
+.v7-toggle-thumb { display: block; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #18181b24; transition: transform .16s ease; }
+.v7-toggle[aria-checked="true"] .v7-toggle-track { background: #18181b; }
+.v7-toggle[aria-checked="true"] .v7-toggle-thumb { transform: translateX(18px); }
+.v7-toggle:focus-visible { outline: 2px solid #18181b; outline-offset: 2px; border-radius: 8px; }
+@media (prefers-reduced-motion:reduce) {
+  .v7-toggle-track, .v7-toggle-thumb { transition: none; }
+}
