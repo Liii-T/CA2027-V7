@@ -713,9 +713,9 @@
             <article class="card trip-list-card swipe-card ${item.checked ? 'is-checked' : 'is-unchecked'} ${hasImg ? 'has-gallery' : ''}" data-swipe-kind="${currentTab}" data-record-id="${esc(item.id)}">
               ${cardSwipeActions(currentTab,item.id,item.name)}<div class="swipe-content trip-list-surface">
               ${cardMenuButton(currentTab,item.id,item.name)}
-              <div class="trip-list-main" role="button" tabindex="0" onclick="openTripLightbox(${item.idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openTripLightbox(${item.idx})}">
-                ${hasImg ? `<div class="thumb-wrap"><img class="thumb" src="${esc(item.images[0])}" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none';this.parentElement.classList.add('thumb-missing')">${item.images.length > 1 ? `<span class="thumb-badge">${item.images.length} 張</span>` : ''}</div>` : `<div class="thumb-wrap thumb-missing"><span>${currentTab==='food'?'🍽️':currentTab==='hotel'?'🏠':'✧'}</span></div>`}
-                <div class="card-content">
+              <div class="trip-list-main">
+                ${hasImg ? `<button type="button" class="thumb-wrap trip-photo-trigger" aria-label="查看${esc(item.name)}的照片" onclick="openTripPhotos('${currentTab}','${escAttr(item.id)}',0,this)"><img class="thumb" src="${esc(item.images[0])}" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none';this.parentElement.classList.add('thumb-missing')">${item.images.length > 1 ? `<span class="thumb-badge">${item.images.length} 張</span>` : ''}</button>` : `<div class="thumb-wrap thumb-missing"><span>${currentTab==='food'?'🍽️':currentTab==='hotel'?'🏠':'✧'}</span></div>`}
+                <div class="card-content trip-detail-trigger" role="button" tabindex="0" aria-label="查看${esc(item.name)}的詳細資訊" onclick="openTripLightbox(${item.idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openTripLightbox(${item.idx})}">
                   <div class="tags">${item.category ? `<span class="tag" style="background:${catSt.bg};color:${catSt.text};">${esc(item.category)}</span>` : ''}${item.nights ? `<span class="tag tag-night">${esc(item.nights)} 晚</span>` : ''}</div>
                   <h3 class="card-title">${esc(item.name)}</h3>
                   <div class="trip-preview-meta">${esc(item.time || item.address || item.feature || '')}</div>${scheduledDays(item.id)?`<div class="scheduled-label">${esc(scheduledDays(item.id))}</div>`:''}

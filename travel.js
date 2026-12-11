@@ -224,6 +224,77 @@ function editTrip(kind,id){
 }
 function onToggleTrip(idx){const r=cache[currentTab]?.items[idx];if(r)doEdits([editRec(currentTab,rec(currentTab,r.id),{checked:!r.checked})])}
 function openTripLightbox(idx){const r=cache[currentTab]?.items[idx];if(r)showTripDetail(currentTab,r.id)}
+const TripPhotos=(()=>{
+ let state=null;
+ const icon=paths=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+ function controls(){return [...state.viewer.querySelectorAll('button:not(:disabled),[tabindex="0"]')]}
+ function focusInside(event){if(state&&!state.viewer.contains(event.target))state.viewer.querySelector('[data-photo-close]').focus({preventScroll:true})}
+ function keydown(event){
+  if(!state)return;
+  if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();close();return}
+  if(state.mode==='fit'&&['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();event.stopPropagation();move(event.key==='ArrowLeft'?-1:1);return}
+  if(event.key!=='Tab')return;
+  const items=controls(),first=items[0],last=items[items.length-1],focused=document.activeElement;
+  if(!items.includes(focused)||(event.shiftKey?focused===first:focused===last)){event.preventDefault();(event.shiftKey?last:first)?.focus()}
+ }
+ function render(){
+  if(!state)return;
+  const viewer=state.viewer,photo=viewer.querySelector('.trip-photo-image');
+  viewer.dataset.mode=state.mode;
+  viewer.querySelector('#trip-photo-counter').textContent=`${state.index+1} / ${state.images.length}`;
+  viewer.querySelector('[data-photo-prev]').disabled=state.index===0;
+  viewer.querySelector('[data-photo-next]').disabled=state.index===state.images.length-1;
+  viewer.querySelectorAll('[data-photo-mode]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.photoMode===state.mode)));
+  const source=state.images[state.index];
+  if(photo.getAttribute('src')!==source){
+   photo.hidden=false;viewer.classList.remove('photo-failed');
+   photo.alt=state.name+' · 照片 '+(state.index+1);
+   photo.src=source;
+  }
+  viewer.querySelector('.trip-photo-stage').scrollTo(0,0);
+ }
+ function move(direction){if(state){state.index=Math.max(0,Math.min(state.images.length-1,state.index+direction));render()}}
+ function mode(value){if(state&&['fit','width','zoom'].includes(value)){state.mode=value;render()}}
+ function close(restoreFocus=true){
+  if(!state)return;
+  const previous=state;state=null;
+  document.removeEventListener('keydown',keydown,true);
+  document.removeEventListener('focusin',focusInside,true);
+  previous.viewer.remove();
+  for(const [element,inert]of previous.background)if(element.isConnected)element.inert=inert;
+  document.body.style.overflow=document.body.dataset.access==='member'?previous.overflow:'';
+  if(restoreFocus&&previous.opener?.isConnected)previous.opener.focus({preventScroll:true});
+  if(document.body.dataset.access==='member')window.scrollTo(previous.scrollX,previous.scrollY);
+ }
+ function open(kind,id,index=0,opener=document.activeElement){
+  if(!['exp','food','hotel'].includes(kind))return;
+  const record=rec(kind,id);
+  if(!record||record.deleted)return;
+  // Images come from the validated record, never from an arbitrary HTML URL.
+  const images=record.images.filter(src=>typeof src==='string'&&(/^https:\/\/[^\s<>"']+$/.test(src)||/^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[a-zA-Z0-9+/=]+$/.test(src)));
+  if(!images.length)return;
+  close(false);if(typeof CardActions!=='undefined')CardActions.close();
+  const viewer=document.createElement('div');viewer.id='trip-photo-viewer';viewer.className='modal-backdrop open';
+  viewer.innerHTML=`<section class="trip-photo-dialog" role="dialog" aria-modal="true" aria-labelledby="trip-photo-title">
+   <div class="trip-photo-header"><h2 id="trip-photo-title">${esc(record.name)}</h2><button type="button" class="trip-photo-icon" data-photo-close aria-label="關閉照片">${icon('<path d="m6 6 12 12M18 6 6 18"/>')}</button></div>
+   <div class="trip-photo-toolbar"><div class="trip-photo-pages"><button type="button" class="trip-photo-icon" data-photo-prev aria-label="上一張照片">${icon('<path d="m14 6-6 6 6 6"/>')}</button><span id="trip-photo-counter" role="status" aria-live="polite" aria-atomic="true"></span><button type="button" class="trip-photo-icon" data-photo-next aria-label="下一張照片">${icon('<path d="m10 6 6 6-6 6"/>')}</button></div><div class="trip-photo-modes" role="group" aria-label="照片檢視方式"><button type="button" data-photo-mode="fit">符合畫面</button><button type="button" data-photo-mode="width">滿寬檢視</button><button type="button" data-photo-mode="zoom">放大</button></div></div>
+   <div class="trip-photo-stage" tabindex="0" role="region" aria-label="照片，可捲動查看"><div class="trip-photo-canvas"><img class="trip-photo-image" referrerpolicy="no-referrer" draggable="false"><p class="trip-photo-error" role="status">照片暫時無法載入</p></div></div>
+  </section>`;
+  const background=[...document.body.children].filter(element=>element instanceof HTMLElement&&!element.matches('script')).map(element=>[element,element.inert]);
+  state={viewer,images,name:record.name,index:Math.max(0,Math.min(images.length-1,Number(index)||0)),mode:'fit',opener,background,overflow:document.body.style.overflow,scrollX:window.scrollX,scrollY:window.scrollY};
+  document.body.append(viewer);for(const [element]of background)element.inert=true;document.body.style.overflow='hidden';
+  viewer.querySelector('[data-photo-close]').onclick=()=>close();
+  viewer.querySelector('[data-photo-prev]').onclick=()=>move(-1);
+  viewer.querySelector('[data-photo-next]').onclick=()=>move(1);
+  viewer.querySelectorAll('[data-photo-mode]').forEach(button=>button.onclick=()=>mode(button.dataset.photoMode));
+  viewer.querySelector('.trip-photo-image').onerror=event=>{event.target.hidden=true;viewer.classList.add('photo-failed')};
+  document.addEventListener('keydown',keydown,true);document.addEventListener('focusin',focusInside,true);
+  render();viewer.querySelector('[data-photo-close]').focus({preventScroll:true});
+ }
+ new MutationObserver(()=>{if(document.body.dataset.access!=='member')close(false)}).observe(document.body,{attributes:true,attributeFilter:['data-access']});
+ return {open,close};
+})();
+function openTripPhotos(kind,id,index=0,opener){TripPhotos.open(kind,id,index,opener)}
 const VOTE_OPTIONS=[['yes','❤️','想去'],['maybe','🆒','都可以'],['no','💩','不想去']];
 function voteCounts(id){const result={yes:0,maybe:0,no:0};for(const v of active('votes'))if(v.target===id&&Object.prototype.hasOwnProperty.call(result,v.choice))result[v.choice]++;return result}
 function voteSummary(id){const counts=voteCounts(id);if(!Object.values(counts).some(Boolean))return '';return `<div class="v7-vote-summary" aria-label="${VOTE_OPTIONS.map(([k,e,l])=>l+' '+counts[k]+' 票').join('、')}">${VOTE_OPTIONS.map(([k,e,l])=>`<span class="v7-vote-count" title="${l} ${counts[k]} 票"><span aria-hidden="true">${e}</span><span>${counts[k]}</span></span>`).join('')}</div>`}
@@ -239,7 +310,7 @@ function showTripDetail(kind,id){
  if(!record)return;
  const votes=active('votes').filter(vote=>vote.target===id);
  const my=votes.find(vote=>vote.owner===V7.memberId());
- const html=`${record.images.length?`<div class="v7-gallery">${record.images.map(src=>`<img src="${esc(src)}" alt="${esc(record.name)}" loading="lazy">`).join('')}</div>`:''}
+ const html=`${record.images.length?`<div class="v7-gallery">${record.images.map((src,index)=>`<button type="button" class="trip-gallery-photo" aria-label="放大${esc(record.name)}的第 ${index+1} 張照片" onclick="openTripPhotos('${kind}','${escAttr(id)}',${index},this)"><img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer"><span class="trip-photo-enlarge" aria-hidden="true">放大查看</span></button>`).join('')}</div>`:''}
   <div class="tags"><span class="tag">${esc(record.region)}</span><span class="tag">${esc(record.category)}</span>${tripRatingTag(record.rating)}</div>
   <h3 class="modal-title">${esc(record.name)}</h3>${buildMetaHtml(record)}
   ${kind==='hotel'?`<div class="v7-note">入住 ${esc(record.checkIn||'待確認')} ${esc(record.checkInTime)}<br>退房 ${esc(record.checkOut||'待確認')} ${esc(record.checkOutTime)} · ${esc(record.nights||'—')} 晚</div>${record.ticketIds.map(ticket=>`<button type="button" class="ticket-btn" onclick="V7.previewTicket('${ticket}')">查看住宿憑證</button>`).join('')}`:''}

@@ -181,6 +181,48 @@ body:not([data-access=locked]) .gate-scene { display: none; }
 .v7-toggle[aria-checked="true"] .v7-toggle-track { background: #18181b; }
 .v7-toggle[aria-checked="true"] .v7-toggle-thumb { transform: translateX(18px); }
 .v7-toggle:focus-visible { outline: 2px solid #18181b; outline-offset: 2px; border-radius: 8px; }
+/* Planning photos retain their entire frame; the viewer sits above details. */
+.trip-photo-trigger { padding: 0; border: 0; cursor: zoom-in; }
+.trip-list-main .thumb { object-fit: contain; }
+.trip-list-main:hover .thumb { transform: none; }
+.trip-detail-trigger { cursor: pointer; }
+.trip-photo-trigger:focus-visible, .trip-detail-trigger:focus-visible, .trip-gallery-photo:focus-visible { outline: 2px solid #18181b; outline-offset: 3px; border-radius: 8px; }
+.v7-gallery { align-items: stretch; }
+.trip-gallery-photo { position: relative; display: flex; align-items: center; justify-content: center; flex: 0 0 100%; min-width: 0; padding: 0; border: 0; border-radius: 16px; background: #f4f4f5; overflow: hidden; cursor: zoom-in; scroll-snap-align: start; }
+.v7-gallery .trip-gallery-photo img { display: block; width: 100%; height: 100%; max-height: 320px; aspect-ratio: 4/3; border-radius: 0; object-fit: contain; }
+.trip-photo-enlarge { position: absolute; right: 10px; bottom: 10px; padding: 5px 9px; border-radius: 8px; background: #ffffffed; color: #18181b; font-size: 11px; line-height: 1.4; pointer-events: none; }
+#trip-photo-viewer { z-index: 200; padding: 0; align-items: stretch; justify-content: stretch; background: #fff; }
+.trip-photo-dialog { display: flex; flex-direction: column; width: 100%; height: 100%; height: 100dvh; min-width: 0; min-height: 0; color: #18181b; background: #fff; padding-top: env(safe-area-inset-top,0px); padding-bottom: env(safe-area-inset-bottom,0px); }
+.trip-photo-header { display: grid; grid-template-columns: minmax(0,1fr) 44px; gap: 12px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); flex: none; }
+.trip-photo-header h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; max-height: 3em; overflow: auto; }
+.trip-photo-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 4px 16px 8px; border-bottom: 1px solid var(--line); flex: none; }
+.trip-photo-pages, .trip-photo-modes { display: flex; align-items: center; gap: 4px; }
+.trip-photo-pages { flex: none; }
+#trip-photo-counter { min-width: 44px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.trip-photo-icon { display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 10px; border: 0; border-radius: 10px; background: transparent; color: #18181b; }
+.trip-photo-icon svg { width: 20px; height: 20px; }
+.trip-photo-icon:disabled { opacity: .3; cursor: default; }
+.trip-photo-modes { padding: 3px; border-radius: 10px; background: #f4f4f5; }
+.trip-photo-modes button { min-height: 38px; padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text-sub); white-space: nowrap; font-size: 12px; }
+.trip-photo-modes button[aria-pressed=true] { color: #fff; background: #18181b; }
+.trip-photo-dialog button:focus-visible, .trip-photo-stage:focus-visible { outline: 2px solid #18181b; outline-offset: -3px; }
+.trip-photo-stage { flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; background: #f4f4f5; touch-action: pan-x pan-y pinch-zoom; }
+.trip-photo-canvas { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 16px; box-sizing: border-box; }
+.trip-photo-image { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; flex: 0 1 auto; }
+.trip-photo-image[hidden] { display: none; }
+#trip-photo-viewer[data-mode=width] .trip-photo-canvas, #trip-photo-viewer[data-mode=zoom] .trip-photo-canvas { align-items: flex-start; height: auto; min-height: 100%; }
+#trip-photo-viewer[data-mode=zoom] .trip-photo-canvas { width: 200%; }
+#trip-photo-viewer:is([data-mode=width],[data-mode=zoom]) .trip-photo-image { width: 100%; height: auto; max-width: none; max-height: none; flex: none; }
+.trip-photo-error { display: none; align-self: center; margin: auto; color: var(--text-muted); font-size: 14px; }
+#trip-photo-viewer.photo-failed .trip-photo-error { display: block; }
+@media (max-width: 420px) {
+ .trip-photo-header { padding-inline: 12px; }
+ .trip-photo-toolbar { justify-content: center; padding-inline: 12px; }
+ .trip-photo-pages { justify-content: center; width: 100%; }
+ .trip-photo-modes { width: 100%; }
+ .trip-photo-modes button { flex: 1; min-height: 40px; }
+ .trip-photo-canvas { padding: 12px; }
+}
 @media (prefers-reduced-motion:reduce) {
   .v7-toggle-track, .v7-toggle-thumb { transition: none; }
 }
