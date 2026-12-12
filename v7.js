@@ -35,6 +35,7 @@ const V7=(()=>{
  let syncing=false,syncPromise=null,localSave=null,persistTail=Promise.resolve(),lastErrorCode='',busyRetries=0;
  let retryAt=0,refreshPending=false,lastSyncNotice='',lastSyncNoticeAt=0;
  let retrySourceBaseline=null;
+ let verifyPending=false;
  let pendingUpload=null,detailSerial=0,fileCacheEpoch=0;
  let gateRefresh=null,loginCandidate=null;
  let activeUploads=0,pageUpdateTask=null,pageUpdatePaused=false,pageUpdateSerial=0;
@@ -189,15 +190,15 @@ const V7=(()=>{
  }
  // Keep only original field values needed for comparing a queued edit.
  // Do not rebase destructive, ordered, monetary or cross-record changes automatically.
- function originalText(edits,state){
+ function originalFields(edits,state){
   if(edits.length!==1)return null;
   const e=edits[0],row=M.get(state,e.kind,e.id);
   if(!row||row.deleted||!e.patch||row.rev!==e.baseRev||!['exp','food','hotel','todo','plans'].includes(e.kind))return null;
   const keys=Object.keys(e.patch);
-  if(!keys.length||!keys.every(k=>['name','title','address','feature','note','meta','linkUrl'].includes(k)))return null;
+  if(!keys.length||!keys.every(k=>['name','title','address','feature','note','meta','linkUrl','done','checked','priority','owner','due'].includes(k)))return null;
   return Object.fromEntries(keys.map(k=>[k,row[k]]));
  }
- function reconcileText(op,state){
+ function reconcileFields(op,state){
   if(!op.original||op.edits.length!==1)return op;
   const e=op.edits[0],row=M.get(state,e.kind,e.id);
   if(!row||row.deleted||row.rev<=e.baseRev||!Object.keys(e.patch).every(k=>row[k]===op.original[k]))return op;
@@ -207,7 +208,7 @@ const V7=(()=>{
   projected=base;conflict='';conflictIndex=-1;
   for(const [i,op] of queue.entries()){
    try{
-    const candidate=reconcileText(op,projected);
+    const candidate=reconcileFields(op,projected);
     projected=M.apply(projected,candidate,session.member.id,op.localTime||Date.now());
     queue[i]=candidate;
    }catch(e){conflict=e.message;conflictIndex=i;break}
@@ -223,7 +224,12 @@ const V7=(()=>{
   return '<div class="v7-note" style="overflow-wrap:anywhere">第 '+(conflictIndex+1)+' 筆 · '+H(row.name||row.title||kindLabel(edit.kind))+
    (edit.remove?' · 本機要求刪除':Object.entries(edit.patch||{}).map(([k,v])=>'<br>'+H(labels[k]||k)+'　手機 '+show(v)+' ／ 雲端 '+show(row[k])).join(''))+'</div>';
  }
+ function validateDelta(d){
+  if(!Number.isSafeInteger(d?.seq)||(!d.full||queue.length)&&d.seq<(base?.seq||0)||!d.records||typeof d.records!=='object'||Array.isArray(d.records)||
+     (d.events!=null&&!Array.isArray(d.events)))throw apiError('INVALID_SYNC','同步回覆不完整或版本較舊，請稍後重新同步');
+ }
  function merge(d,fallbackTime=Date.now()){
+  validateDelta(d);
   if(d.meta&&JSON.stringify(meta)!==JSON.stringify(d.meta)){
    meta=d.meta;applyMetadata();
   }
@@ -243,10 +249,7 @@ const V7=(()=>{
   persistTail=task;return task;
  }
  async function clearPrivateState(recovery=null){
-  // Write recovery before removing the old snapshot; interrupted cleanup must
-  // never erase the only durable copy of an accepted operation.
-  if(recovery)await CAStore.put('private:recovery',recovery);
-  for(const key of await CAStore.keys())if(String(key).startsWith('private:')&&!(recovery&&key==='private:recovery'))await CAStore.del(key);
+  await CAStore.savePrivate(null,recovery,true);
  }
  async function persist(localOwner=false,clearPrevious=false){
   if(localSave&&!localOwner)await localSave;
@@ -254,12 +257,8 @@ const V7=(()=>{
   // The model and metadata are replaced, never edited in place. Freeze the queue
   // membership before waiting for IndexedDB, which clones the snapshot on put.
   const snapshot={session:{...session},base,meta,itinerary,queue:queue.slice(),seen,lastSync,lowData,refreshPending},keep=remember;
-  return privateWrite(async()=>{
-   if(keep){await CAStore.put('private:state',snapshot);await CAStore.del('private:recovery')}
-   else if(snapshot.queue.length)await CAStore.put('private:recovery',{member:snapshot.session.member.id,queue:snapshot.queue});
-   else await CAStore.del('private:recovery');
-   if(clearPrevious)for(const key of await CAStore.keys())if(String(key).startsWith('private:')&&!(keep&&key==='private:state')&&!(!keep&&snapshot.queue.length&&key==='private:recovery'))await CAStore.del(key);
-  },true);
+  const recovery=!keep&&snapshot.queue.length?{member:snapshot.session.member.id,queue:snapshot.queue}:null;
+  return privateWrite(()=>CAStore.savePrivate(keep?snapshot:null,recovery,clearPrevious),true);
  }
  function updateViews(){
   if(!isMember())return;
@@ -344,11 +343,11 @@ const V7=(()=>{
    const held=await CAStore.get('private:recovery');
    if(held&&held.member!==id&&held.queue?.length)throw Error('此裝置另有待同步資料，請先使用原旅伴身分復原。');
    if(run!==epoch||!ownsPage()){revokeUnusedLogin(next);return}
-   lastInteraction=Date.now();lastPeerEdit=0;session=next;remember=!!keep;base=null;queue=held?.member===id?held.queue:[];seen=0;files.clear();lastSync=0;merge(d,bootstrapUsed?0:Date.now());
+   verifyPending=false;lastInteraction=Date.now();lastPeerEdit=0;session=next;remember=!!keep;base=null;queue=held?.member===id?held.queue:[];seen=0;files.clear();lastSync=0;merge(d,bootstrapUsed?0:Date.now());
    // A recovery queue must not change the user's login preference.
    await persist(false,true);if(run!==epoch||!ownsPage())return;setAccess('member');v7Activate(meta,session.member);status();
    loginCandidate=null;
-   if(queue.length)showToast('已復原待同步變更，正在背景同步。');
+   if(queue.length)showToast(conflict?'復原的修改有衝突，請開啟設定確認雲端與本機內容':'已復原待同步變更，正在背景同步。');
   }catch(e){
    if(run!==epoch||!ownsPage()){revokeUnusedLogin(next);return}
    if(next&&session!==next){
@@ -394,6 +393,11 @@ const V7=(()=>{
   if(pageUpdatePaused&&(!quiet||!queue.length))return;
   if(!isMember()||busy)return;
   const userRequested=manual&&!quiet;
+  if(!CAApi.online){
+   stopAutoSync();status();
+   if(userRequested)notice(queue.length?'目前離線，請保留此裝置的資料，連線後會自動補傳':'目前離線，請連線後再同步');
+   return;
+  }
   if(retryAt>Date.now()&&!userRequested){
    scheduleAutoSync();return;
   }
@@ -422,15 +426,19 @@ const V7=(()=>{
    try{
     // Mutate already reads current Sheet values and validates revisions. Sending a
     // second full sync first only adds latency to every edit.
-    if(!queue.length||conflict){
+    if(!queue.length||conflict||verifyPending){
      // Refresh pre-7.6.7 ticket origins once without clearing offline edits.
      const legacy=M.active(base,'tickets').some(t=>!t.origin);
      const d=await read({since:legacy?-1:base.seq,refresh:userRequested});
      if(localSave)await localSave;
      if(run!==epoch||!ownsPage())return;
      merge(d);
+     // A closed tab or lost reply may hide an already accepted operation.
+     // Match its original ID against history before resending any queued edit.
+     if(verifyPending)await persist();
+     verifyPending=false;
     }
-    const retryText=new Set();
+    const retried=new Set();
     while(ownsPage()&&queue.length&&!busy&&(!conflict||conflictIndex>0)){
      const op=queue[0];
      try{
@@ -438,8 +446,14 @@ const V7=(()=>{
       const r=await CAApi.request('mutate',{since:base.seq,op:payload},session);
       if(localSave)await localSave;
       if(run!==epoch||!ownsPage())return;
-      queue=queue.filter(x=>x.opId!==op.opId);merge(r);await persist();
+      validateDelta(r);
+      const confirmed=op.edits.every(e=>r.records[e.kind]?.[e.id]?.rev>e.baseRev);
+      if(!confirmed)throw apiError('INVALID_SYNC','尚未確認寫入結果，將先核對雲端再補傳，請勿重複新增');
+      merge(r);
+      if(queue[0]?.opId===op.opId){queue=queue.slice(1);project()}
+      await persist();
      }catch(e){
+      if(['TIMEOUT','TRANSPORT','INVALID_SYNC','SERVER_ERROR'].includes(e.code))verifyPending=true;
       if(e.code==='CONFLICT'){
        // Keep the queued edit and fetch the version it conflicted with. Never
        // overwrite a collaborator's change automatically.
@@ -448,7 +462,7 @@ const V7=(()=>{
        if(run!==epoch||!ownsPage())return;
        merge(d);
        if(!queue.some(x=>x.opId===op.opId))continue;
-       if(!conflict&&queue[0]!==op&&!retryText.has(op.opId)){retryText.add(op.opId);continue}
+       if(!conflict&&queue[0]!==op&&!retried.has(op.opId)){retried.add(op.opId);continue}
        if(!conflict){conflict=e.message;conflictIndex=0}
        break;
       }
@@ -462,8 +476,8 @@ const V7=(()=>{
    }catch(e){
     if(run!==epoch||!ownsPage())return;
     if(e.code==='UNAUTHORIZED'){await resetPrivate(false,true);renderGate();notice('登入失效，請重新驗證；未同步修改已隔離保留。');return}
-    lastErrorCode=e.code||'UNKNOWN';deferRetry(lastErrorCode==='BUSY');
-    const message=lastErrorCode==='BUSY'?'同步正在排隊，稍後會自動重試；變更仍保留在本機。':lastErrorCode==='TIMEOUT'?'同步連線逾時，稍後會自動重試；變更仍保留在本機。':lastErrorCode==='TRANSPORT'?'目前無法連線至同步服務，稍後會自動重試；變更仍保留在本機。':e.message;
+    lastErrorCode=e.name==='QuotaExceededError'?'QUOTA':e.code||'UNKNOWN';deferRetry(lastErrorCode==='BUSY');
+    const message=lastErrorCode==='QUOTA'?'本機空間不足，請清理離線附件再同步，請勿重複新增。':lastErrorCode==='BUSY'?'同步正在排隊，稍後會自動重試；變更仍保留在本機。':lastErrorCode==='TIMEOUT'?'同步連線逾時，稍後會自動重試；變更仍保留在本機。':lastErrorCode==='TRANSPORT'?'目前無法連線至同步服務，稍後會自動重試；變更仍保留在本機。':e.message;
     const changed=lastError!==message;lastError=message;
     if(userRequested||changed&&!['BUSY','TRANSPORT','TIMEOUT','OFFLINE'].includes(lastErrorCode))syncNotice(lastError);
    }finally{
@@ -478,11 +492,16 @@ const V7=(()=>{
   if(conflict)throw Error('請先處理待同步衝突');
   if(!CAStore.durable&&!CAApi.demo)throw Error('此裝置無法保存待同步資料，請確認瀏覽器儲存權限後再試');
   if(!CAApi.online&&!remember&&!CAApi.demo)throw Error('未啟用持久本機儲存，離線時只能查看');
-  const op={opId:'op-'+uid(),edits,original:originalText(edits,projected),localTime:Date.now()},next=M.apply(projected,op,actor(),op.localTime);
+  for(const edit of edits){
+   if(edit.kind!=='expenses'||edit.baseRev!==0||!edit.patch)continue;
+   const same=row=>['date','title','currency','amount','payer'].every(k=>row[k]===edit.patch[k]);
+   if(M.active(projected,'expenses').some(same)&&!confirm('同一天已有相同付款人、項目、幣別與金額的消費。仍要新增另一筆嗎？'))throw Error('已取消新增，原有消費已保留');
+  }
+  const op={opId:'op-'+uid(),edits,original:originalFields(edits,projected),localTime:Date.now()},next=M.apply(projected,op,actor(),op.localTime);
   let releaseLocal;localSave=new Promise(resolve=>releaseLocal=resolve);
   setBusy(true);queue.push(op);projected=next;
   try{await persist(true)}
-  catch(e){queue=queue.filter(item=>item.opId!==op.opId);project();try{await persist(true)}catch(_){}throw Error('本機儲存失敗，未接受此次修改')}
+  catch(e){queue=queue.filter(item=>item.opId!==op.opId);project();try{await persist(true)}catch(_){}throw Error(e.name==='QuotaExceededError'?'本機空間不足，請先清理離線附件再儲存。此次修改未送出':'本機儲存失敗，未接受此次修改')}
   finally{localSave=null;releaseLocal();setBusy(false)}
   updateViews();notice(CAApi.demo?'已保存本機示意資料':CAApi.online?'已儲存，正在背景同步':'已保存本機 · 待同步');
   if(CAApi.online)void sync(true,true);
@@ -490,8 +509,21 @@ const V7=(()=>{
  }
  function edit(kind,id,patch,remove=false){return {kind,id,baseRev:M.get(projected,kind,id)?.rev||0,...(remove?{remove:true}:{patch})}}
  async function undo(seq){if(!isMember())return;const run=epoch;if(busy||syncing){notice('這筆操作仍在同步，請完成後再撤銷');return;}if(queue.length){notice('請先處理待同步變更，或撤銷最後一筆本機操作。');return}if(!CAApi.online){notice('已同步的操作需連線後撤銷');return}setBusy(true);try{const r=await CAApi.request('undo',{seq,opId:'undo-'+uid(),since:base.seq},session);if(run!==epoch||!ownsPage())return;merge(r);await persist();updateViews();notice('✓ 已撤銷操作')}catch(e){notice(e.message)}finally{setBusy(false)}}
- async function discardLast(){if(!isMember()||busy||!queue.length)return;if(syncing){notice('正在傳送待同步變更，請完成後再撤銷');return;}if(!confirm('撤銷最後一筆尚未確認同步的修改？若伺服器已接收，需在近期動態撤銷。'))return;queue.pop();project();await persist();updateViews();renderSettings();notice('已移除本機待同步操作')}
- async function resolveConflict(keep){if(!isMember()||busy||!queue.length||!conflict)return;if(syncing){notice('正在取得最新資料，請稍後再處理衝突');return;}if(conflictIndex!==0){notice('請先同步前面的待同步操作，再處理衝突');return}if(keep){if(!CAApi.online){notice('請連線後確認衝突');return}if(!confirm('確認以這筆本機修改覆寫最新版本的相關欄位？'))return;const op=queue[0],rebased={...op,original:null,opId:'op-'+uid(),edits:op.edits.map(e=>({...e,baseRev:M.get(base,e.kind,e.id)?.rev||0}))};try{M.apply(base,rebased,actor());queue[0]=rebased}catch(e){notice(e.message);return}}else{if(!confirm('捨棄第一筆衝突操作，保留其他待同步項目？'))return;queue.shift()}project();await persist();updateViews();if(CAApi.online&&!conflict)await sync(true,true);renderSettings()}
+ async function replaceQueue(next){
+  const previous=queue,run=epoch;
+  setBusy(true);
+  try{
+   queue=next;project();await persist();
+   return run===epoch&&ownsPage();
+  }catch(error){
+   if(run===epoch&&ownsPage()){
+    queue=previous;project();notice('無法保存變更，原本的待同步操作已保留。請確認本機空間後再試');
+   }
+   return false;
+  }finally{if(run===epoch)setBusy(false)}
+ }
+ async function discardLast(){if(!isMember()||busy||!queue.length)return;if(syncing){notice('正在傳送待同步變更，請完成後再撤銷');return;}if(!confirm('撤銷最後一筆尚未確認同步的修改？若伺服器已接收，需在近期動態撤銷。'))return;if(!await replaceQueue(queue.slice(0,-1)))return;updateViews();renderSettings();notice('已移除本機待同步操作')}
+ async function resolveConflict(keep){if(!isMember()||busy||!queue.length||!conflict)return;if(syncing){notice('正在取得最新資料，請稍後再處理衝突');return;}if(conflictIndex!==0){notice('請先同步前面的待同步操作，再處理衝突');return}if(keep){if(!CAApi.online){notice('請連線後確認衝突');return}if(!confirm('確認以這筆本機修改覆寫最新版本的相關欄位？'))return;const op=queue[0],rebased={...op,original:null,opId:'op-'+uid(),edits:op.edits.map(e=>({...e,baseRev:M.get(base,e.kind,e.id)?.rev||0}))};try{M.apply(base,rebased,actor());if(!await replaceQueue([rebased,...queue.slice(1)]))return}catch(e){notice(e.message);return}}else{if(!confirm('捨棄第一筆衝突操作，保留其他待同步項目？'))return;if(!await replaceQueue(queue.slice(1)))return}updateViews();if(CAApi.online&&!conflict)await sync(true,true);renderSettings()}
  function referenced(id){return ['tickets','wardrobe','expenses'].some(k=>M.active(projected,k).some(x=>x.fileId===id||x.fileIds?.includes(id)))}
  function currentFile(id,file){const record=projected&&M.get(projected,'files',id);return !!(isMember()&&record&&!record.deleted&&referenced(id)&&record.fileRevision===file?.revision)}
  async function pruneFiles(){
@@ -504,7 +536,27 @@ const V7=(()=>{
   for(const [id,file]of fileLinks)if(!currentFile(id,file))fileLinks.delete(id);
  }
  function totalBytes(){return bytes({base,queue,meta,itinerary})+[...files.values()].reduce((s,f)=>s+f.blob.size,0)}
- function fileSaved(id){const r=projected&&M.get(projected,'files',id),f=files.get(id);return !!(isMember()&&r&&f?.revision===r.fileRevision&&f.blob?.size)}
+ function validBlob(info,blob){
+  return blob instanceof Blob&&blob.size>0&&blob.size<=8*1048576&&
+   ['application/pdf','image/jpeg','image/png','image/webp'].includes(blob.type)&&
+   (!info.mime||info.mime===blob.type)&&(!(Number(info.size)>0)||Number(info.size)===blob.size);
+ }
+ async function digest(blob){
+  const hash=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+  return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+ }
+ function fileSaved(id){
+  const file=files.get(id);
+  return !!file&&currentFile(id,file)&&validBlob(M.get(projected,'files',id),file.blob);
+ }
+ async function checkSpace(size){
+  const total=totalBytes()+size;
+  if(total>LIMIT)throw Error('超過 100 MB 容量目標，請清理附件');
+  let free=Infinity;
+  try{const estimate=await navigator.storage.estimate();free=estimate.quota-estimate.usage}catch(_){}
+  if(free<size)throw Error('裝置剩餘空間不足，請清理離線附件再下載');
+ }
+
  function ticketFile(id){return M.get(projected,'tickets',id)?.fileId||''}
  function hasTicket(id){return fileSaved(ticketFile(id))}
  function rememberPreview(id,file){
@@ -532,6 +584,7 @@ const V7=(()=>{
      const bytes=Uint8Array.from(atob(reply.base64),char=>char.charCodeAt(0));
      if(bytes.length>8*1048576)throw Error('單檔上限 8 MB');
      const loaded={blob:new Blob([bytes],{type:reply.mime}),revision:reply.revision,name:reply.name};
+     if(!validBlob(info,loaded.blob))throw Error('附件大小或格式與雲端紀錄不符，請同步後重新下載');
      if(cacheRun===fileCacheEpoch)rememberPreview(id,loaded);
      return loaded;
     })().finally(()=>{if(fileReads.get(id)===read)fileReads.delete(id)});
@@ -541,7 +594,9 @@ const V7=(()=>{
   }else rememberPreview(id,file);
   if(run!==epoch||!currentFile(id,file))throw Error('身分或檔案版本已更新');
   if(save&&!fileSaved(id)){
-   if(totalBytes()+file.blob.size>LIMIT)throw Error('超過 100 MB 容量目標，請清理附件');
+   await checkSpace(file.blob.size);
+   file={...file,checksum:await digest(file.blob)};
+   if(run!==epoch||!currentFile(id,file))throw Error('身分或檔案版本已更新');
    const write=persistTail.catch(()=>{}).then(async()=>{if(run!==epoch||!holdsLease())throw Error('身分已切換');await CAStore.put('private:file:'+id,file)});
    persistTail=write;await write;
    if(run!==epoch||!ownsPage())throw Error('身分已切換');
@@ -613,6 +668,23 @@ const V7=(()=>{
    }
   }catch(error){if(run===epoch&&serial===detailSerial&&$('v7-detail').classList.contains('open'))$('v7-detail-body').innerHTML=`<p class="v7-error" role="alert">${H(error.message)}</p>`}
  }
+ // Preserve ticket originals. Reduce large JPEG receipts only when encoding
+ // actually saves space, retaining enough resolution for small printed text.
+ async function receiptImage(file){
+  if(file.type!=='image/jpeg'||file.size<1024*1024)return file;
+  const url=URL.createObjectURL(file);
+  try{
+   const img=new Image();img.src=url;await img.decode();
+   const scale=Math.min(1,2560/Math.max(img.width,img.height));
+   const canvas=document.createElement('canvas');
+   canvas.width=Math.max(1,Math.round(img.width*scale));
+   canvas.height=Math.max(1,Math.round(img.height*scale));
+   canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.9));
+   if(blob?.size&&blob.size<file.size)return new File([blob],file.name,{type:blob.type});
+  }catch(_){}finally{URL.revokeObjectURL(url)}
+  return file;
+ }
  async function upload(kind,id,file){
   if(!file)return;
   activeUploads++;
@@ -631,29 +703,48 @@ const V7=(()=>{
   if(file.size>8*1048576||!['application/pdf','image/jpeg','image/png','image/webp'].includes(file.type)||kind!=='tickets'&&file.type==='application/pdf')throw Error('請使用支援的檔案格式，單檔不超過 8 MB');
   setBusy(true);const run=epoch;
   try{
-   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
-   const key=JSON.stringify([actor(),kind,id,file.name,file.type,hash]);
-   if(run!==epoch||!ownsPage())throw Error('身分已切換');
-   // Keep one in-memory request only. Retrying must reuse the Drive upload identity,
-   // including when the server committed successfully but its response was lost.
+   const hash=await digest(file);
+   const key=await digest(new Blob([JSON.stringify([actor(),kind,id,file.type,hash])]));
+   const storageKey='private:upload:'+key;
+   const durable=remember&&CAStore.durable&&!CAApi.demo;
+   const saved=durable?await CAStore.get(storageKey):null;
+   if(run!==epoch||!isMember())throw Error('身分已切換');
+   const row=M.get(base,kind,id);
+   if(!row||row.deleted)throw Error('紀錄已移除，無法上傳');
+   if(saved&&(row.fileId===saved.fileId||row.fileIds?.includes(saved.fileId))){
+    await privateWrite(()=>CAStore.del(storageKey));pendingUpload=null;
+    notice('已確認先前上傳的附件，無需重複上傳');return;
+   }
+   if(saved&&saved.baseRev!==row.rev&&!confirm('雲端紀錄已變更。確認仍要將這份附件上傳到最新版本？'))throw Error('已取消重試，請先確認雲端版本');
    if(pendingUpload?.key!==key){
     pendingUpload=null;let thumbnail='';
+    if(kind==='expenses')file=await receiptImage(file);
     if(kind==='wardrobe'){const optimized=await prepareWardrobe(file);file=optimized.file;thumbnail=optimized.thumbnail}
     const base64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(file)});
     if(run!==epoch||!ownsPage())throw Error('身分已切換');
-    pendingUpload={key,payload:{kind,entityId:id,fileId:'file-'+uid(),opId:'upload-'+uid(),name:file.name,mime:file.type,base64,thumbnail}};
+    pendingUpload={key,payload:{kind,entityId:id,fileId:saved?.fileId||'file-'+uid(),opId:saved?.opId||'upload-'+uid(),name:file.name,mime:file.type,base64,thumbnail}};
    }
-   const r=await CAApi.request('upload',{...pendingUpload.payload,baseRev:M.get(base,kind,id)?.rev||0,since:base.seq},session);
+   // Only persist identifiers, never the original image or encoded payload.
+   const {fileId,opId}=pendingUpload.payload;
+   if(durable)await privateWrite(()=>CAStore.put(storageKey,{fileId,opId,baseRev:row.rev}));
+   if(run!==epoch||!isMember())throw Error('身分已切換');
+   const r=await CAApi.request('upload',{...pendingUpload.payload,baseRev:row.rev,since:base.seq},session);
    if(run!==epoch||!ownsPage())throw Error('身分已切換');
-   merge(r);pendingUpload=null;await persist();await pruneFiles();updateViews();notice(CAApi.demo?'✓ 示意檔案已加入本機':'✓ 檔案已上傳');
+   merge(r);await persist();
+   const updated=M.get(base,kind,id);
+   if(updated?.fileId!==fileId&&!updated?.fileIds?.includes(fileId))throw apiError('INVALID_SYNC','附件尚未確認，請同步後重選相同檔案重試');
+   pendingUpload=null;
+   if(durable)await privateWrite(()=>CAStore.del(storageKey));
+   await pruneFiles();updateViews();notice(CAApi.demo?'✓ 示意檔案已加入本機':'✓ 檔案已上傳');
   }catch(e){
    if(run===epoch&&ownsPage()&&e.code==='CONFLICT'){
     try{const d=await CAApi.request('sync',{since:base.seq},session);if(run===epoch&&ownsPage()){merge(d);await persist();await pruneFiles();updateViews()}}catch(_){}
    }
+   if(['TIMEOUT','TRANSPORT','BUSY'].includes(e.code))throw Error('附件上傳尚未確認，請連線後重選相同檔案重試');
    throw e;
-  }finally{setBusy(false)}
+  }finally{if(run===epoch)setBusy(false)}
  }
- async function clearFiles(){if(!isMember()||busy)return;if(!confirm('清除所有本機附件？不會刪除雲端檔案或待同步修改。'))return;const ids=[...files.keys()];await privateWrite(async()=>{for(const id of ids)await CAStore.del('private:file:'+id)});if(!ownsPage())return;files.clear();previewFiles.clear();fileReads.clear();fileCacheEpoch++;updateViews();notice('✓ 已清除附件')}
+ async function clearFiles(){if(!isMember()||busy)return;if(!confirm('清除所有本機附件？不會刪除雲端檔案或待同步修改。'))return;await privateWrite(async()=>{for(const key of await CAStore.keys())if(String(key).startsWith('private:file:'))await CAStore.del(key)});if(!ownsPage())return;files.clear();previewFiles.clear();fileReads.clear();fileCacheEpoch++;updateViews();notice('✓ 已清除附件')}
  async function markRead(){if(!isMember())return;seen=base.seq;await persist();status();renderSettings()}
  function renderSettings(){
   if(!isMember())return;
@@ -661,7 +752,7 @@ const V7=(()=>{
   if(settingsView==='activity')renderActivity();else renderSettingsHome();
   if(settingsInFront()&&(key||!$('v7-settings').contains(document.activeElement)))focusSettings(key);
  }
- function renderSettingsHome(){$('v7-settings-title').textContent='設定與離線資料';$('v7-settings-back').hidden=true;const pending=queue.length,unread=base.history.filter(e=>e.seq>seen&&e.actor!==actor()).length; const settingsBody=$('v7-settings-body'),previousScroll=settingsBody.scrollTop;settingsBody.innerHTML=`<div class="v7-set-group"><div class="v7-set-row"><span><b>${H(session.member.label)}</b><small>${health?.pinRequired===false?'角色登入':'個人 PIN 已驗證'}${remember?' · 記住裝置':''}</small></span>${memberAvatar('settings')}</div><div class="v7-set-row"><span><b>${CAApi.online?'網路已連線':'離線模式'}</b><small>${CAApi.demo?'本機示意資料 · 最後更新':health?.testOnly?'隔離測試資料 · 最後同步':'Google Sheet · 最後同步'} ${H(dateLabel(lastSync))}</small></span><button class="mini-btn" data-settings-key="sync" onclick="V7.sync(true)" data-v7-busy>同步</button></div>${refreshPending&&!lastError?'<div class="v7-set-row"><p class="v7-note" role="status">正在更新雲端資料，目前顯示上次已確認的內容。</p></div>':''}${lastError?`<div class="v7-set-row"><p class="${lastErrorCode==='BUSY'?'v7-note':'v7-error'}" role="status">${H(lastError)}</p></div>`:''}${CAApi.settingsControl?`<button class="v7-action" data-settings-key="network" onclick="CAApi.settingsControl.activate()">${H(CAApi.settingsControl.label)} <span>›</span></button>`:''}</div><div class="v7-set-group"><div class="v7-set-row"><span><b>節省流量模式</b><small id="v7-low-data-description">${intervalLabel()}。可隨時手動同步。</small></span><button type="button" class="v7-toggle" role="switch" aria-label="節省流量模式" aria-checked="${lowData}" aria-describedby="v7-low-data-description" data-settings-key="low-data" onclick="V7.toggleLowData()"><span class="v7-toggle-track" aria-hidden="true"><span class="v7-toggle-thumb"></span></span></button></div></div><div class="v7-storage-hero"><small>本機管理容量（不含系統快取）</small><span class="v7-storage-number">${formatBytes(totalBytes())}</span><div class="v7-storage-bar"><span style="width:${Math.min(100,totalBytes()/LIMIT*100)}%"></span></div><small>100 MB 目標 · ${CAStore.durable&&remember?'持久儲存':'本次頁面暫存，不保證重開保留'}</small></div><div class="v7-set-group"><div class="v7-set-row"><span>離線附件<small>${files.size} 個不同檔案</small></span><b>${formatBytes([...files.values()].reduce((s,f)=>s+f.blob.size,0))}</b></div><button class="v7-action" data-settings-key="download" onclick="V7.downloadAll()">全部憑證離線保存 ${fileDownloadIcon}</button><button class="v7-action danger" data-settings-key="clear-files" onclick="V7.clearFiles()">清除離線附件 <span>›</span></button></div>${pending||conflict||lastError?`<div class="v7-set-group"><div class="v7-set-row"><span><b>待同步管理</b><small>${pending} 筆 · ${conflict?H(conflict):'變更保留在本機'}</small></span></div>${conflict?conflictDetails():''}${queue.map((op,i)=>`<div class="v7-set-row"><span>${i+1}. ${H(kindLabel(op.edits[0].kind))}<small>${H(op.edits[0].patch?.title||op.edits[0].patch?.name||'修改紀錄')}</small></span></div>`).join('')}${pending?'<button class="v7-action" data-settings-key="discard" onclick="V7.discardLast()">撤銷最後一筆待同步操作</button>':''}${conflict?'<div class="v7-set-row"><button class="sheet-btn-sec" data-settings-key="cloud" onclick="V7.resolveConflict(false)">採用雲端版本</button><button class="submit-btn" data-settings-key="local" onclick="V7.resolveConflict(true)">確認保留本機修改</button></div>':''}</div>`:''}<div class="v7-set-group"><button type="button" class="v7-action v7-activity-entry" data-settings-key="activity" onclick="V7.openActivity()"><span><b>近期動態</b><small>${unread?unread+' 則未讀':'查看操作紀錄'}</small></span><span class="v7-activity-trailing">${unread?`<span class="v7-activity-count">${unread>99?'99+':unread}</span>`:''}<span aria-hidden="true">›</span></span></button></div><div class="v7-set-group"><button class="v7-action danger" data-settings-key="logout" onclick="V7.logout()">登出／切換旅伴 <span>›</span></button></div><div class="v7-note">${CAApi.demo?'本機示意資料，不會讀寫 Google Sheet。':health?.testOnly?'隔離測試資料，不會讀寫正式旅行表。':''}重要憑證另存至 iPhone「檔案」。系統可能清理儲存資料；登出前請先完成同步。${window.CAUpdates?.release?`<br>介面版本 ${H(window.CAUpdates.release)}`:''}</div>`;settingsBody.scrollTop=previousScroll}
+ function renderSettingsHome(){$('v7-settings-title').textContent='設定與離線資料';$('v7-settings-back').hidden=true;const pending=queue.length,unread=base.history.filter(e=>e.seq>seen&&e.actor!==actor()).length; const settingsBody=$('v7-settings-body'),previousScroll=settingsBody.scrollTop;settingsBody.innerHTML=`<div class="v7-set-group"><div class="v7-set-row"><span><b>${H(session.member.label)}</b><small>${health?.pinRequired===false?'角色登入':'個人 PIN 已驗證'}${remember?' · 記住裝置':''}</small></span>${memberAvatar('settings')}</div><div class="v7-set-row"><span><b>${CAApi.online?'網路已連線':'離線模式'}</b><small>${CAApi.demo?'本機示意資料 · 最後更新':health?.testOnly?'隔離測試資料 · 最後同步':'Google Sheet · 最後同步'} ${H(dateLabel(lastSync))}</small></span><button class="mini-btn" data-settings-key="sync" onclick="V7.sync(true)" data-v7-busy>同步</button></div>${refreshPending&&!lastError?'<div class="v7-set-row"><p class="v7-note" role="status">正在更新雲端資料，目前顯示上次已確認的內容。</p></div>':''}${lastError?`<div class="v7-set-row"><p class="${lastErrorCode==='BUSY'?'v7-note':'v7-error'}" role="status">${H(lastError)}</p></div>`:''}${CAApi.settingsControl?`<button class="v7-action" data-settings-key="network" onclick="CAApi.settingsControl.activate()">${H(CAApi.settingsControl.label)} <span>›</span></button>`:''}</div><div class="v7-set-group"><div class="v7-set-row"><span><b>節省流量模式</b><small id="v7-low-data-description">${intervalLabel()}。可隨時手動同步。</small></span><button type="button" class="v7-toggle" role="switch" aria-label="節省流量模式" aria-checked="${lowData}" aria-describedby="v7-low-data-description" data-settings-key="low-data" onclick="V7.toggleLowData()"><span class="v7-toggle-track" aria-hidden="true"><span class="v7-toggle-thumb"></span></span></button></div></div><div class="v7-storage-hero"><small>本機管理容量（不含系統快取）</small><span class="v7-storage-number">${formatBytes(totalBytes())}</span>${totalBytes()>=LIMIT*.8?'<p class="v7-error">已使用至少 80% 的本機容量目標，建議清理不常用的離線附件。</p>':''}<div class="v7-storage-bar"><span style="width:${Math.min(100,totalBytes()/LIMIT*100)}%"></span></div><small>100 MB 目標 · ${CAStore.durable&&remember?'持久儲存':'本次頁面暫存，不保證重開保留'}</small></div><div class="v7-set-group"><div class="v7-set-row"><span>離線附件<small>${files.size} 個不同檔案</small></span><b>${formatBytes([...files.values()].reduce((s,f)=>s+f.blob.size,0))}</b></div><button class="v7-action" data-settings-key="download" onclick="V7.downloadAll()">全部憑證離線保存 ${fileDownloadIcon}</button><button class="v7-action danger" data-settings-key="clear-files" onclick="V7.clearFiles()">清除離線附件 <span>›</span></button></div>${pending||conflict||lastError?`<div class="v7-set-group"><div class="v7-set-row"><span><b>待同步管理</b><small>${pending} 筆 · ${conflict?H(conflict):'變更保留在本機'}</small></span></div>${conflict?conflictDetails():''}${queue.map((op,i)=>`<div class="v7-set-row"><span>${i+1}. ${H(kindLabel(op.edits[0].kind))}<small>${H(op.edits[0].patch?.title||op.edits[0].patch?.name||'修改紀錄')}</small></span></div>`).join('')}${pending?'<button class="v7-action" data-settings-key="discard" onclick="V7.discardLast()">撤銷最後一筆待同步操作</button>':''}${conflict?'<div class="v7-set-row"><button class="sheet-btn-sec" data-settings-key="cloud" onclick="V7.resolveConflict(false)">採用雲端版本</button><button class="submit-btn" data-settings-key="local" onclick="V7.resolveConflict(true)">確認保留本機修改</button></div>':''}</div>`:''}<div class="v7-set-group"><button type="button" class="v7-action v7-activity-entry" data-settings-key="activity" onclick="V7.openActivity()"><span><b>近期動態</b><small>${unread?unread+' 則未讀':'查看操作紀錄'}</small></span><span class="v7-activity-trailing">${unread?`<span class="v7-activity-count">${unread>99?'99+':unread}</span>`:''}<span aria-hidden="true">›</span></span></button></div><div class="v7-set-group"><button class="v7-action danger" data-settings-key="logout" onclick="V7.logout()">登出／切換旅伴 <span>›</span></button></div><div class="v7-note">${CAApi.demo?'本機示意資料，不會讀寫 Google Sheet。':health?.testOnly?'隔離測試資料，不會讀寫正式旅行表。':''}重要憑證另存至 iPhone「檔案」。系統可能清理儲存資料；登出前請先完成同步。${window.CAUpdates?.release?`<br>介面版本 ${H(window.CAUpdates.release)}`:''}</div>`;settingsBody.scrollTop=previousScroll}
  function renderActivity(){if(!isMember())return;const unread=base.history.filter(e=>e.seq>seen&&e.actor!==actor()).length;const body=$('v7-settings-body'),top=body.scrollTop;$('v7-settings-title').textContent='近期動態';$('v7-settings-back').hidden=false;body.innerHTML=`<div class="v7-set-group"><div class="v7-set-row"><b>近期動態 · ${unread} 則未讀</b><button class="mini-btn" data-settings-key="mark-read" onclick="V7.markRead()">全部已讀</button></div>${[...base.history].reverse().slice(0,20).map(e=>`<div class="v7-set-row"><span>${e.seq>seen&&e.actor!==actor()?'● ':''}<b>${H(label(e.actor))} ${H(e.undoOf?'撤銷':e.action)} ${H(kindLabel(e.kind))}</b><small>${H(e.title)} · ${H(dateLabel(e.time))}</small></span>${e.actor===actor()&&!e.undoOf&&!base.history.some(x=>x.undoOf===String(e.seq))?`<button class="mini-btn" data-settings-key="undo-${e.seq}" onclick="V7.undo(${e.seq})">撤銷</button>`:''}</div>`).join('')||'<div class="v7-set-row">尚無操作紀錄</div>'}</div>`;body.scrollTop=top}
  function openActivity(){if(!isMember())return;settingsScroll=$('v7-settings-body').scrollTop;settingsView='activity';renderSettings();$('v7-settings-body').scrollTop=0;focusSettings()}
  function backSettings(){if(!isMember())return;settingsView='home';renderSettings();$('v7-settings-body').scrollTop=settingsScroll;focusSettings('activity')}
@@ -698,10 +789,20 @@ const V7=(()=>{
   await CAStore.ready();health=await CAStore.get('public:health');const p=await CAStore.get('private:state');if(!ownsPage())return;
   retryAt=0;retrySourceBaseline=null;lastError='';lastErrorCode='';busyRetries=0;
   if(!CAApi.demo&&p?.session?.expires>Date.now()&&p.base&&p.meta){
-   ({session,base,meta,itinerary,queue,seen,lastSync}=p);lowData=p.lowData===true;refreshPending=p.refreshPending===true;queue=queue||[];remember=true;base.history=base.history.filter(memberActivity);project();
-   for(const k of await CAStore.keys())if(String(k).startsWith('private:file:')){const f=await CAStore.get(k);if(f?.blob instanceof Blob)files.set(String(k).slice(13),f)}
+   ({session,base,meta,itinerary,queue,seen,lastSync}=p);lowData=p.lowData===true;refreshPending=p.refreshPending===true;queue=queue||[];verifyPending=queue.length>0;remember=true;base.history=base.history.filter(memberActivity);project();
+   let damaged=0;
+   const run=epoch;
+   for(const k of await CAStore.keys())if(String(k).startsWith('private:file:')){
+    const f=await CAStore.get(k),id=String(k).slice(13),info=M.get(projected,'files',id);
+    if(run!==epoch||!ownsPage())return;
+    if(!info||info.deleted||!f||info.fileRevision!==f.revision)continue;
+    let valid=validBlob(info,f.blob);
+    if(valid&&f.checksum){try{valid=f.checksum===await digest(f.blob)}catch(_){valid=false}}
+    if(run!==epoch||!ownsPage())return;
+    if(valid)files.set(id,f);else damaged++;
+   }
    if(!ownsPage())return;
-   setAccess('member');v7Activate(meta,session.member);status();if(CAApi.online)sync(false);
+   setAccess('member');v7Activate(meta,session.member);status();if(damaged)notice(damaged+' 份離線附件檢查失敗，請連線重新下載');if(CAApi.online)sync(false);
   }else{
    const recovery=p?.queue?.length?{member:p.session.member.id,queue:p.queue}:await CAStore.get('private:recovery');if(!ownsPage())return;
    await privateWrite(()=>clearPrivateState(recovery&&!CAApi.demo?recovery:null));if(!ownsPage())return;
