@@ -54,6 +54,7 @@ document.addEventListener('keydown',event=>{
  }
 });
 function closeEditor(){
+ delete $v('v7-editor-form').dataset.repair;
  const back=editorOpener;editorOpener=null;
  if(back)queueMicrotask(()=>{
   if($v('v7-editor').classList.contains('open')||!V7.isMember())return;
@@ -85,13 +86,14 @@ function editor(title,body,save=null,actionLabel='儲存',after=null){
   try{
    // The write API reports a concrete error if saving is unavailable. A background
    // sync must never make a form silently ignore its confirmation button.
+   const fixing=form.dataset.repair;
    const result=await save(new FormData(form),form);
    if(serial===editorSerial){
     closeEditor();
     // The local write is already durable. Show it even if a Sheet request is
     // still running; submit() deliberately postpones renders while typing.
     if(V7.isMember())V7.refreshViews();
-    if(after)after(result);
+    if(after&&!fixing)after(result);
    }
   }catch(err){
    if(serial===editorSerial)$v('v7-editor-error').textContent=err.message||String(err);
@@ -366,8 +368,9 @@ function tripRate(){
 }
 // The shared V7 schema normalizes blanks to zero. Reserve an explicit note line for free entries.
 const freeLine='【免費】';
-function tripNote(note){return String(note||'').replace(/^【免費】(?:\r?\n|$)/,'')}
+function tripNote(note,mode){if(mode)return String(note||'');return String(note||'').replace(/^【免費】(?:\r?\n|$)/,'')}
 function tripMode(r){
+ if(r.priceMode)return r.priceMode==='manual'?'CAD':r.priceMode;
  if(r.cad>0)return 'CAD';
  if(r.twd>0)return 'TWD';
  return tripNote(r.note)!==(r.note||'')?'free':'unknown';
@@ -375,7 +378,7 @@ function tripMode(r){
 function connectTripPrice(form,original,rate){
  const {cad,twd,priceMode,manualPrice,checkIn,checkOut,nights}=form.elements;
  const hint=form.querySelector('[data-price-hint]');
- let manualTwd=original.cad?'':twd.value,override,previous='';
+ let manualTwd=original.cad?'':twd.value,override=original.priceMode==='manual'?twd.value:undefined,previous='';
  function refresh(){
   const mode=priceMode.value,auto=mode==='CAD'&&!manualPrice?.checked;
   if(previous==='TWD')manualTwd=twd.value;
@@ -388,18 +391,18 @@ function connectTripPrice(form,original,rate){
   if(manualPrice)manualPrice.closest('label').hidden=mode!=='CAD';
   form.querySelector('[data-price-fields]').hidden=twd.disabled;
   twd.readOnly=auto;
-  if(auto)twd.value=Number(cad.value)===original.cad?(original.twd||''):
+  if(auto)twd.value=Number(cad.value)===original.cad&&original.priceMode!=='manual'?(original.twd||''):
     cad.value&&rate?Math.round(Number(cad.value)*rate):'';
   else if(mode==='TWD')twd.value=manualTwd;
   else if(mode==='CAD')twd.value=override??twd.value;
   const stale=V7.meta()?.cadTwdRateStale||!CAApi.online;
-  hint.textContent=mode==='free'?'免費 · 試算表備註會標記【免費】':mode==='unknown'?'價格待確認，暫不計入金額':
-   !auto?'直接採用台幣報價，僅可同步至沒有台幣公式的列':
+  hint.textContent=mode==='free'?(V7.meta()?.priceColumns?'免費 · 不計入金額':'免費 · 試算表備註會標記【免費】'):mode==='unknown'?'價格待確認，暫不計入金額':
+   !auto?(V7.meta()?.priceColumns?'採用手動台幣報價，保留原換算公式':'台幣直填需無公式欄，請更新同步服務'):
    (rate?'體驗 E2 · 1 CAD ≈ NT$ '+Number(rate.toFixed(6))+(stale?'（上次匯率）':''):'暫無匯率')+(cad.value&&!twd.value?' · 台幣待換算':' · 試算表公式優先');
  }
  cad.oninput=refresh;
  for(const radio of priceMode)radio.onchange=refresh;
- if(manualPrice)manualPrice.onchange=refresh;
+ if(manualPrice){manualPrice.checked=original.priceMode==='manual';manualPrice.onchange=refresh;}
  refresh();
  if(nights){
   const calculate=()=>{
@@ -421,7 +424,7 @@ function editTrip(kind,id){
   +selectField('region','地區',d.region,regions.length?regions:[d.region])
   +(kind==='exp'?'':textField('category','類別',d.category,{required:true}))
   +textField('time','時間／營業時間',d.time)+textField('address','地址',d.address)
-  +textField('feature','推薦特色',d.feature,{area:true})+textField('note','備註',tripNote(d.note),{area:true})
+  +textField('feature','推薦特色',d.feature,{area:true})+textField('note','備註',tripNote(d.note,d.priceMode),{area:true})
   +segmentedField('priceMode','計價方式',tripMode(d),['CAD','TWD',['free','免費'],['unknown','待確認']])
   +'<div data-price-fields>'+row2(textField('cad','CAD 預估費用',d.cad||'',{type:'number'}),textField('twd','TWD 預估費用',d.twd||'',{type:'number'}))+'</div>'
   +'<div class="v7-note" data-price-hint aria-live="polite"></div>'
@@ -435,9 +438,14 @@ function editTrip(kind,id){
   const mode=getv(form,'priceMode');
   if(mode!=='CAD')patch.cad=0;
   if(mode==='unknown'||mode==='free')patch.twd=0;
-  if(mode==='free')patch.note=[freeLine,patch.note].filter(Boolean).join('\n');
-  if(mode==='unknown'&&tripNote(patch.note)!==patch.note)throw Error('備註首行【免費】為免費標記，請移除或改選免費');
-  if(patch.note.length>2000)throw Error('備註含免費標記最多 2000 字');
+  if(V7.meta()?.priceColumns){
+   const manual=mode==='CAD'&&form.has('manualPrice');
+   if(manual&&!patch.twd)throw Error('請填寫手動台幣報價');
+   const nextMode=manual?'manual':mode;
+   if(!old||d.priceMode||patch.cad!==d.cad||patch.twd!==d.twd||nextMode!==tripMode(d)||mode==='free')patch.priceMode=nextMode;
+  }else if(mode==='free')patch.note=[freeLine,patch.note].filter(Boolean).join('\n');
+  if(!V7.meta()?.priceColumns&&mode==='unknown'&&tripNote(patch.note)!==patch.note)throw Error('備註首行【免費】為免費標記，請移除或改選免費');
+  if(patch.note.length>2000)throw Error('備註最多 2000 字');
   if((mode==='CAD'&&!patch.cad)||(mode==='TWD'&&!patch.twd))throw Error('請輸入正數金額，或改選免費、待確認');
   if(kind==='hotel'){
    if(getv(form,'checkIn')&&getv(form,'checkOut')&&getv(form,'checkOut')<=getv(form,'checkIn'))throw Error('退房日須晚於入住日');
@@ -445,12 +453,14 @@ function editTrip(kind,id){
    if(patch.checkIn&&patch.checkOut)patch.nights=String(Math.round((Date.parse(patch.checkOut)-Date.parse(patch.checkIn))/86400000));
   }
   if(patch.cad>0&&!form.has('manualPrice')){
-   if(patch.cad===d.cad)patch.twd=d.twd;
+   if(patch.cad===d.cad&&d.priceMode!=='manual')patch.twd=d.twd;
    else if(rate)patch.twd=Math.round(patch.cad*rate);
    else if(kind==='exp')patch.twd=0;
    else throw Error('尚無 E2 匯率，請先同步或選擇手動台幣報價');
   }
-  await V7.submit([editRec(kind,old,patch)]);
+  const change=editRec(kind,old,patch);
+  if(patch.priceMode&&('cad' in change.patch||'twd' in change.patch))change.patch.priceMode=patch.priceMode;
+  await V7.submit([change]);
  });
  if(priceForm)connectTripPrice(priceForm,d,rate);
 }
@@ -648,7 +658,7 @@ function editWardrobe(id){
   if(current?.deleted)throw Error('這件衣物已刪除，請關閉後重新新增。');
   const patch={...M.fields('wardrobe',savedRecord||record),name:getv(form,'name'),category:getv(form,'category'),note:getv(form,'note')};
   const change=editRec('wardrobe',savedRecord,patch,target);
-  if(!savedRecord||Object.keys(change.patch).length){
+  if(!savedRecord||Object.keys(change.patch).length||$v('v7-editor-form').dataset.repair){
    await V7.submit([change]);
    savedRecord=rec('wardrobe',target);
   }
@@ -743,7 +753,7 @@ function editExpense(id){let old=id?rec('expenses',id):null;let d=old||{title:''
   const body=`<div class="v7-amount-box">${row2(selectField('currency','原始幣別',d.currency,['CAD','TWD']),textField('amount','消費金額',d.amount||'',{type:'number',required:true,min:0.01}))}${textField('rate','交易匯率（1 CAD 換算台幣）',d.rate,{type:'number',min:0.0001,step:'0.0001'})}<div id="expense-converted" class="v7-converted"></div><small><span id="expense-rate-source"></span></small></div>`+textField('title','消費項目',d.title,{required:true})+row2(selectField('type','類型',d.type,[...new Set(['餐飲','交通','住宿','機票','體驗','購物','保險','其他',d.type])]),textField('card','付款方式',d.card))+textField('date','消費日期',d.date,{type:'date',required:true})+selectField('payer','付款人',d.payer,memberOpts())+selectField('splitMode','分攤方式',equal?'equal':'custom',[['equal','指定成員均分'],['custom','自訂每人台幣金額']])+`<div id="expense-shares" class="v7-split">${M.members.map(m=>`<div><label class="v7-check"><input type="checkbox" name="who" value="${m}" ${selected.includes(m)?'checked':''}>${esc(mLabel(m))}</label><input aria-label="${esc(mLabel(m))} 分攤台幣" class="field-input split-amount" name="share-${m}" type="number" min="0" step="0.01" value="${(d.shares[m]||0)/100}"><small data-share="${m}"></small></div>`).join('')}</div><div id="expense-balance" class="v7-note"></div>`+textField('note','備註',d.note,{area:true})+'<label class="field-label" for="vf-receipt">收據（選填，需連線上傳）</label><input id="vf-receipt" type="file" name="receipt" accept="image/jpeg,image/png,image/webp" class="field-input">'+deleteButton('expenses',old);const f=editor(old?'編輯消費':'快速記帳',body,async f=>{const currency=getv(f,'currency'),amount=getn(f,'amount'),rate=currency==='TWD'?1:getn(f,'rate'),total=Math.round(amount*rate*100),who=f.getAll('who');const shares=getv(f,'splitMode')==='equal'?M.shares(total,who):Object.fromEntries(who.map(m=>[m,Math.round(getn(f,'share-'+m)*100)]));if(!(rate>0))throw Error('請填寫交易匯率');
  if(!who.length||Object.values(shares).reduce((s,v)=>s+v,0)!==total)throw Error('請確認分攤對象和金額');
  const patch={title:getv(f,'title'),type:getv(f,'type'),card:getv(f,'card'),date:getv(f,'date'),currency,amount,rate,payer:getv(f,'payer'),shares,note:getv(f,'note'),fileIds:d.fileIds};const target=old?.id||newId('expense'),file=f.get('receipt');if(file?.size&&!CAApi.online)throw Error('離線時請先儲存文字記帳，連線後再上傳收據');const change=editRec('expenses',old,patch,target);
- if(!old||Object.keys(change.patch).length){
+ if(!old||Object.keys(change.patch).length||$v('v7-editor-form').dataset.repair){
   await V7.submit([change]);old=rec('expenses',target);
  }
  if(file?.size){try{await V7.upload('expenses',target,file)}catch(e){throw Error('消費已保留，收據尚未確認。可再按儲存重試。'+e.message)}}},'儲存消費');function update(){

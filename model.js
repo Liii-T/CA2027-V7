@@ -4,7 +4,7 @@ const CA_MODEL=(()=>{
  const members=['m1','m2','m3','m4'], slots=['早','午','晚'];
  const packingCategoryLimit=24;
  const packingCategories=['衣物','盥洗用具','3C','藥品','雜物'];
- const schemas={plans:'day slot title meta source sourceId address start end timezone state reason ticketIds order',exp:'name region category time address feature note cad twd rating images linkUrl checked',food:'name region category time address feature note cad twd rating images linkUrl checked',hotel:'name region category time address feature note cad twd rating images linkUrl checked nights checkIn checkOut checkInTime checkOutTime ticketIds',todo:'title section priority owner due budget note linkUrl done',wardrobe:'name owner category note borrowers image fileId createdAt',expenses:'title type card date currency amount rate payer shares note fileIds',tickets:'title category date bookingCode note uploader fileId createdAt',packing:'title category owner packed clothingId',votes:'target choice owner',focus:'day planId',transfers:'from to amount note date',files:'name mime size fileRevision'};
+ const schemas={plans:'day slot title meta source sourceId address start end timezone state reason ticketIds order',exp:'name region category time address feature note cad twd rating images linkUrl checked priceMode',food:'name region category time address feature note cad twd rating images linkUrl checked priceMode',hotel:'name region category time address feature note cad twd rating images linkUrl checked priceMode nights checkIn checkOut checkInTime checkOutTime ticketIds',todo:'title section priority owner due budget note linkUrl done',wardrobe:'name owner category note borrowers image fileId createdAt',expenses:'title type card date currency amount rate payer shares note fileIds',tickets:'title category date bookingCode note uploader fileId createdAt',packing:'title category owner packed clothingId',votes:'target choice owner',focus:'day planId',transfers:'from to amount note date',files:'name mime size fileRevision'};
  const clone=x=>JSON.parse(JSON.stringify(x));
  const fail=(code,message)=>{const e=Error(message);e.code=code;throw e};
  const safeId=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(x)&&!['constructor','prototype','__proto__'].includes(x);
@@ -43,7 +43,13 @@ const CA_MODEL=(()=>{
   if(k==='packing')values.category=packingCategory(r);
   return values;
  }
- function validate(m,k,r,actor,old,internal=false){const f=fields(k,r);const keys=schemas[k].split(' ');for(const key of keys){if(f[key]===undefined)fail('VALIDATION','缺少必要欄位：'+key)}
+ function validate(m,k,r,actor,old,internal=false){const f=fields(k,r);const keys=schemas[k].split(' ');for(const key of keys){if(key!=='priceMode'&&f[key]===undefined)fail('VALIDATION','缺少必要欄位：'+key)}
+  if(f.priceMode!==undefined){
+   one(f.priceMode,['','CAD','TWD','free','unknown','manual']);
+   if((['free','unknown'].includes(f.priceMode)&&(f.cad||f.twd))||
+      (f.priceMode==='TWD'&&(f.cad||!f.twd))||(f.priceMode==='manual'&&(!f.cad||!f.twd))||
+      (f.priceMode==='CAD'&&!f.cad))fail('VALIDATION','計價方式與 CAD、TWD 金額不符');
+  }
   const title=['exp','food','hotel','wardrobe'].includes(k)?'name':(['plans','todo','expenses','tickets','packing'].includes(k)?'title':null);if(title&&!text(f[title],180).trim())fail('VALIDATION','名稱不可空白');
   for(const key of ['meta','note','feature','address','region','section','category','type','card','source','bookingCode','createdAt','budget','rating','nights','due','time'])if(key in f)text(f[key]);
   for(const key of ['linkUrl'])if(key in f)url(f[key]);
@@ -82,7 +88,8 @@ const CA_MODEL=(()=>{
     if(!votingAgain)fail('CONFLICT','紀錄已刪除，不能直接恢復');
    }if(old?.deleted&&remove)fail('CONFLICT','資料已移除');if(remove){if(!old)fail('NOT_FOUND','找不到資料');if(['packing','votes','wardrobe'].includes(k)&&old.owner!==actor)fail('FORBIDDEN','只能刪除自己的紀錄');if(k==='transfers'&&old.from!==actor&&old.to!==actor)fail('FORBIDDEN','只能移除自己的轉帳');if(k==='tickets'&&active(next,'plans').concat(active(next,'hotel')).some(p=>p.ticketIds.includes(i)))fail('VALIDATION','請先解除行程或住宿的憑證綁定');if(['exp','food','hotel'].includes(k)&&active(next,'plans').some(p=>p.sourceId===i))fail('VALIDATION','請先解除來源行程綁定')}
    else{if(!patch||typeof patch!=='object'||Array.isArray(patch)||Object.keys(patch).some(f=>!schemas[k].split(' ').includes(f)))fail('VALIDATION','欄位不在允許範圍');if(!internal&&('fileId'in patch||'fileIds'in patch||'image'in patch||'images'in patch)&&Object.entries(patch).some(([f,v])=>['fileId','fileIds','image','images'].includes(f)&&JSON.stringify(v)!==JSON.stringify(old?.[f])&&!(v===''||Array.isArray(v)&&v.length===0)&&!(f==='fileIds'&&old&&v.every(x=>old.fileIds.includes(x)))))fail('FORBIDDEN','請透過附件管理上傳檔案')}
-   before.push({kind:k,id:i,record:old?clone(old):null});let record;if(remove)record={...old,deleted:true,rev:old.rev+1,seq};else{const merged={...old,...patch,id:i};record={...validate(next,k,merged,actor,old,internal),id:i,deleted:false,rev:(old?.rev||0)+1,seq,...(k==='plans'?{editor:actor}:{})}}if(next.records[k]===m.records[k])next.records[k]={...m.records[k]};
+   before.push({kind:k,id:i,record:old?clone(old):null});let record;if(remove)record={...old,deleted:true,rev:old.rev+1,seq};else{const merged={...old,...patch,id:i};
+    record={...validate(next,k,merged,actor,old,internal),id:i,deleted:false,rev:(old?.rev||0)+1,seq,...(k==='plans'?{editor:actor}:{})}}if(next.records[k]===m.records[k])next.records[k]={...m.records[k]};
    next.records[k][i]=record;after.push({kind:k,id:i,rev:record.rev});
   }
   const first=op.edits[0],r=get(next,first.kind,first.id);next.seq=seq;next.receipts[op.opId]=actor;next.history.push({seq,opId:op.opId,actor,time:now,kind:first.kind,title:r.title||r.name||r.day||'資料',action:first.remove?'刪除':first.baseRev===0?'新增':'修改',before,after,undoOf:op.undoOf||''});return next;

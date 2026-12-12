@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 root = Path(__file__).resolve().parents[1]
 members = [dict(id='m'+str(i), label='旅伴'+str(i)) for i in range(1,5)]
 day = dict(main='vancouver', match=[], display='溫哥華')
-meta = dict(members=members, days={'Day1':day}, startDate='2027-02-24', cadTwdRate=22.965)
+meta = dict(members=members, days={'Day1':day}, startDate='2027-02-24', cadTwdRate=22.965,priceColumns=True)
 record = dict(name='測試', rev=1, seq=1, region='溫哥華', category='測試', time='', address='',
               feature='', note='', cad=76, twd=1745, rating='', images=[], linkUrl='', checked=False)
 records = {k:{k:dict(record,id=k)} for k in ('exp','food','hotel')}
@@ -107,7 +107,7 @@ with sync_playwright() as pw:
     mode('free')
     page.fill('#vf-note','公園')
     save()
-    assert run("tripMode(rec('exp','exp'))==='free' && tripNote(rec('exp','exp').note)==='公園'")
+    assert run("tripMode(rec('exp','exp'))==='free' && rec('exp','exp').note==='公園' && rec('exp','exp').priceMode==='free'")
     run("editTrip('exp','exp')")
     mode('unknown')
     save()

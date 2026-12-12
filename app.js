@@ -676,7 +676,7 @@
       if (item.time) m.push(`<div class="meta-item"><span class="meta-icon">🕒</span><span>${esc(item.time)}</span></div>`);
       if (item.address) m.push(`<div class="meta-item"><span class="meta-icon">📍</span><span>${esc(item.address)}</span></div>`);
       if (item.feature) m.push(`<div class="meta-item"><span class="meta-icon">✨</span><span>${esc(item.feature)}</span></div>`);
-      if (tripNote(item.note)) m.push(`<div class="meta-item"><span class="meta-icon">📝</span><span>${esc(tripNote(item.note))}</span></div>`);
+      if (tripNote(item.note,item.priceMode)) m.push(`<div class="meta-item"><span class="meta-icon">📝</span><span>${esc(tripNote(item.note,item.priceMode))}</span></div>`);
       return m.length ? `<div class="meta-list">${m.join('')}</div>` : '';
     }
 

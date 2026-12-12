@@ -303,3 +303,10 @@ body:not([data-access=locked]) .gate-scene { display: none; }
 }
 .main:is([data-card-layout=grid],[data-card-layout=mixed]) .ticket-head { grid-template-columns:minmax(0,1fr) auto; }
 .main:is([data-card-layout=grid],[data-card-layout=mixed]) .ticket-head > .ticket-tools { display:flex; grid-area:edit; }
+
+.v7-set-row.pending-row { align-items:stretch; flex-direction:column; gap:6px; }
+.pending-row span { overflow-wrap:anywhere; }
+.pending-row .v7-error { color:#aa3229; }
+.pending-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.pending-actions .mini-btn { min-height:40px; padding:6px 12px; }
+.pending-actions [data-settings-key^="discard-"] { color:#aa3229; margin-left:auto; }

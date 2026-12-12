@@ -222,7 +222,8 @@ with sync_playwright() as pw:
     page.wait_for_function("document.querySelector('#v7-status').innerText.includes('失敗')")
     assert run(queue)[0]['opId']==opid==mutations[0]['opId']
     page.reload()
-    page.wait_for_function("async()=>V7.isMember()&&!V7.syncing&&!(await CAStore.get('private:state')).queue.length")
+    page.wait_for_function("V7.isMember()&&!V7.syncing&&V7.data()?.records.exp.exp.rev===2&&document.querySelector('#v7-status').innerText.includes('已同步')")
+    assert not run(queue)
     assert len(mutations)==1
     assert run("V7.data().records.exp.exp.note")== '行動版'
     print('Atomic recovery, offline update, reconnect and lost mutation reply passed')
