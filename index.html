@@ -15,9 +15,9 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
 <link rel="icon" href="assets/icon-192.png">
-  <link rel="stylesheet" href="design-system.css?v=20261211-editor-menu-15">
-<link rel="stylesheet" href="v7.css?v=20261211-editor-menu-15">
-<link rel="stylesheet" href="ui.css?v=20261211-editor-menu-15">
+  <link rel="stylesheet" href="design-system.css?v=20261212-cad-sync-16">
+<link rel="stylesheet" href="v7.css?v=20261212-cad-sync-16">
+<link rel="stylesheet" href="ui.css?v=20261212-cad-sync-16">
 </head>
 <body data-access="locked" data-readonly="false">
 <div class="gate-scene" aria-hidden="true" inert><div class="gate-scene-header"><img src="assets/icon-192.png" alt=""><strong>加拿大 2027</strong></div><div class="gate-scene-calendar"><strong>2027 年 2–3 月</strong><div class="gate-scene-days"><span>24</span><span>25</span><span>26</span><span>27</span><span>28</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div></div><div class="gate-scene-day"><strong>每日行程</strong><div></div><div></div><div></div></div></div>
@@ -57,24 +57,24 @@
     </section>
   </main>
 
-  <div class="modal-backdrop" id="v7-editor" onclick="if(event.target===this)closeEditor()">
+  <div class="modal-backdrop" id="v7-editor" onclick="if(event.target===this)requestCloseEditor()">
     <div class="modal-card narrow" role="dialog" aria-modal="true" aria-labelledby="v7-editor-title">
-      <div class="form-head"><h2 id="v7-editor-title">編輯</h2><button class="form-close" onclick="closeEditor()" aria-label="關閉">×</button></div>
+      <div class="form-head"><h2 id="v7-editor-title">編輯</h2><button class="form-close" onclick="requestCloseEditor()" aria-label="關閉">×</button></div>
       <form id="v7-editor-form" class="form-body"></form>
-      <div class="record-footer"><p id="v7-editor-error" class="v7-error" role="alert"></p><div class="record-actions"><button type="button" class="sheet-btn-sec" onclick="closeEditor()">關閉</button><button class="submit-btn" id="v7-editor-save" type="submit" form="v7-editor-form">儲存</button></div></div>
+      <div class="record-footer"><p id="v7-editor-error" class="v7-error" role="alert"></p><div class="record-actions"><button type="button" class="sheet-btn-sec" onclick="requestCloseEditor()">關閉</button><button class="submit-btn" id="v7-editor-save" type="submit" form="v7-editor-form">儲存</button></div></div>
     </div>
   </div>
   <div id="toast" role="status" aria-live="polite">已同步保存到 Google Sheet</div>
 
   <script src="config.js"></script>
-<script src="release.js?v=20261211-editor-menu-15"></script>
-<script src="model.js?v=20261211-editor-menu-15"></script>
-<script src="transport.js?v=20261211-editor-menu-15"></script>
-<script src="api.js?v=20261211-editor-menu-15"></script>
-<script src="session-owner.js?v=20261211-editor-menu-15"></script>
-<script src="app.js?v=20261211-editor-menu-15"></script>
-<script src="v7.js?v=20261211-editor-menu-15"></script>
-<script src="travel.js?v=20261211-editor-menu-15"></script>
-<script src="interactions.js?v=20261211-editor-menu-15"></script>
+<script src="release.js?v=20261212-cad-sync-16"></script>
+<script src="model.js?v=20261212-cad-sync-16"></script>
+<script src="transport.js?v=20261212-cad-sync-16"></script>
+<script src="api.js?v=20261212-cad-sync-16"></script>
+<script src="session-owner.js?v=20261212-cad-sync-16"></script>
+<script src="app.js?v=20261212-cad-sync-16"></script>
+<script src="v7.js?v=20261212-cad-sync-16"></script>
+<script src="travel.js?v=20261212-cad-sync-16"></script>
+<script src="interactions.js?v=20261212-cad-sync-16"></script>
 </body>
 </html>

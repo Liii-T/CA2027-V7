@@ -92,7 +92,7 @@ const CardActions = (() => {
       );
     }
     if (kind === 'expenses') items.push({action:'files', label:'附圖', icon:'files'});
-    if (kind === 'exp') {
+    if (['exp','food','hotel'].includes(kind)) {
       const my = rec('votes',record.id + '-' + V7.memberId());
       items.push(...VOTE_OPTIONS.map(([choice,emoji,label],index) => ({
         action:'vote-' + choice, label, emoji, vote:true, groupStart:index === 0,
@@ -165,7 +165,7 @@ const CardActions = (() => {
   function act(kind,id,action) {
     const record = rec(kind,id);
     if (!record || record.deleted || (kind === 'wardrobe' && record.owner !== V7.memberId())) return;
-    if (kind === 'exp' && action.startsWith('vote-')) { voteTrip(kind,id,action.slice(5),false); return; }
+    if (['exp','food','hotel'].includes(kind) && action.startsWith('vote-')) { voteTrip(kind,id,action.slice(5),false); return; }
     if (action === 'delete') { askRemove(kind,id); return; }
     if (action === 'files') { manageFiles(kind,id); return; }
     if (action === 'offline') { V7.toggleTicket(id); return; }

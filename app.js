@@ -219,6 +219,11 @@
       renderTickets();
     }
 
+    function ticketSource(t) {
+      if (['drive','sheet'].includes(t.origin) || t.id.startsWith('drive-ticket-')) return '雲端導入';
+      if (t.origin === 'app' && t.uploader && t.uploader !== '—') return t.uploader;
+      return '待確認';
+    }
     function renderTickets() {
       const items = cache.tickets || [];
       document.getElementById('top-panel').innerHTML = `
@@ -262,7 +267,7 @@
             </div>
             ${t.bookingCode ? `<div><span class="ticket-pnr" onclick="copyBookingCode('${escAttr(t.bookingCode)}')">🔖 ${esc(t.bookingCode)} <small style="color:var(--teal);font-family:inherit;">點此複製</small></span></div>` : ''}
             ${t.note ? `<div class="meta-list"><div class="meta-item"><span class="meta-icon">📝</span><span style="white-space:pre-line;">${esc(t.note)}</span></div></div>` : ''}
-            <div style="font-size:11.5px;color:var(--text-muted);">來源：${esc(t.uploader || '旅伴')}${t.createdAt ? ' · ' + esc(t.createdAt) : ''}</div>
+            <div style="font-size:11.5px;color:var(--text-muted);">來源：${esc(ticketSource(t))}${t.createdAt ? ' · ' + esc(t.createdAt) : ''}</div>
             <div class="ticket-links"><span>${esc(ticketDays(t.id)||'尚未綁定行程')}</span></div><div class="ticket-actions">
               <button class="ticket-btn primary" onclick="V7.previewTicket('${escAttr(t.id)}')" ${t.offlineFile?'':'disabled'}>預覽憑證</button>${originalUrl ? `<a class="ticket-btn" href="${esc(originalUrl)}" target="_blank" rel="noopener noreferrer">開啟原檔</a>` : `<button class="ticket-btn" onclick="V7.openTicketOriginal('${escAttr(t.id)}')" ${t.offlineFile?'':'disabled'}>開啟原檔</button>`}
             </div>
@@ -821,7 +826,7 @@
     function planDragDown(e){ if(V7.readOnly)return;const handle=e.target.closest('.drag-handle');if(!handle||e.button!==0||planDrag||currentTab!=='itinerary')return;
       if(dragSaving||planWriteCount){e.preventDefault();showToast('行程正在同步，請稍後再拖曳');return;}
       const card=handle.closest('.it-card'),rect=card.getBoundingClientRect();
-      planDrag={handle,card,idx:Number(card.dataset.planIndex),day:selectedDayKey,id:e.pointerId,startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY,rect,started:false,target:null,raf:0};
+      planDrag={handle,card,initialOrder:planOrderStamp(plannerMap[selectedDayKey]),idx:Number(card.dataset.planIndex),day:selectedDayKey,id:e.pointerId,startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY,rect,started:false,target:null,raf:0};
       handle.setPointerCapture(e.pointerId);
     }
     function planDragMove(e){const d=planDrag;if(!d||e.pointerId!==d.id)return;d.x=e.clientX;d.y=e.clientY;
