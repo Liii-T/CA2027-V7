@@ -581,7 +581,7 @@
         <div class="money-summary-breakdown">
           <table aria-labelledby="expense-total-label"><tbody>
             <tr><th scope="row">已記帳筆數</th><td>${data.items.length} 筆</td></tr>
-            <tr><th scope="row">每人平均</th><td>NT$ ${averageText}</td></tr>
+            <tr><th scope="row">全團人均</th><td>NT$ ${averageText}</td></tr>
           </tbody></table>
           <details class="expense-members" id="expense-members"${previousDetails?.open ? ' open' : ''}>
             <summary>個人已花費</summary><ul role="list">${memberRows}</ul>

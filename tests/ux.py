@@ -47,6 +47,8 @@ records['hotel']['hotel']['ticketIds']=['t']
 records['plans']={'pl':dict(id='pl',rev=1,seq=1,day='Day1',slot='早',title='第一站',meta='',order=1,editor='m1',source='自訂',state='pending',address='',sourceId='',ticketIds=['t'],reason='',start='',end='',timezone='')}
 records['wardrobe']={'w':dict(id='w',rev=1,seq=1,name='外套',category='外套',owner='m1',note='',borrowers=[],image='',fileId='',createdAt='')}
 records['expenses']={'e':dict(id='e',rev=1,seq=1,title='交通',type='交通',card='',date='2027-02-24',currency='TWD',amount=128,rate=1,payer='m1',shares={'m1':12800},note='',fileIds=[])}
+records['expenses']['bus']=dict(records['expenses']['e'],id='bus',title='接送',amount=1200,payer='m3',shares={'m1':40000,'m2':40000,'m3':0,'m4':40000})
+records['expenses']['odd']=dict(records['expenses']['bus'],id='odd',title='不均分',payer='m1',shares={'m1':30000,'m2':50000,'m3':0,'m4':40000})
 with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path=shutil.which('chromium'))
     page=browser.new_page(viewport={'width':360,'height':740},is_mobile=True,has_touch=True,service_workers='block')
@@ -129,7 +131,27 @@ with sync_playwright() as pw:
     page.select_option('#vf-day','Day2')
     save()
     assert run("rec('plans','pl').day==='Day2'")
-    run("switchTab('expenses');editExpense()")
+    # Imported Sheet formulas return every member, including zero amounts.
+    run("switchTab('expenses')")
+    card='.exp-card[data-record-id="bus"] .exp-meta'
+    assert page.inner_text(card).split('分攤：')[1]=='旅伴1、旅伴2、旅伴4',page.inner_text(card)
+    assert run("M.totals(V7.data()).s.m3.spent===0 && M.totals(V7.data()).s.m3.settle===120000")
+    run("editExpense('bus')")
+    assert page.input_value('#vf-payer')=='m3'
+    assert page.input_value('#vf-splitMode')=='equal'
+    assert page.locator('[name=who]:checked').evaluate_all('els=>els.map(e=>e.value)')==['m1','m2','m4']
+    assert page.inner_text('[data-share=m3]')=='不參與分攤'
+    page.fill('#vf-amount','1500')
+    assert all(page.inner_text('[data-share='+x+']')=='NT$ 500' for x in ['m1','m2','m4'])
+    page.fill('#vf-amount','1200')
+    page.fill('#vf-note','接送費')
+    save()
+    assert run("async () => (await CAStore.get('private:state')).queue.at(-1).edits[0].patch")=={'note':'接送費'}
+    run("editExpense('odd')")
+    assert page.input_value('#vf-splitMode')=='custom'
+    assert page.locator('[name=who]:checked').count()==3
+    run("closeEditor();editExpense()")
+    assert page.locator('[name=who]:checked').count()==4
     page.keyboard.press('Shift+Tab')
     assert run("document.activeElement.id==='v7-editor-save'")
     page.select_option('#vf-currency','TWD')

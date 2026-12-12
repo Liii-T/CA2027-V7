@@ -233,7 +233,7 @@ function refreshModelViews(force=false){
   const stats=M.totals(m);
   cache.expenses={
    memberStats:Object.fromEntries(M.members.map(id=>[mLabel(id),{spent:stats.s[id].spent/100,settle:stats.s[id].settle/100}])),
-   items:active('expenses').map((row,i)=>({...row,rowIndex:i+1,cad:row.currency==='CAD'?row.amount:0,twd:M.expenseCents(row)/100,payer:mLabel(row.payer),split:Object.keys(row.shares).map(mLabel).join('、'),attachments:row.fileIds}))
+   items:active('expenses').map((row,i)=>({...row,rowIndex:i+1,cad:row.currency==='CAD'?row.amount:0,twd:M.expenseCents(row)/100,payer:mLabel(row.payer),split:expenseParticipants(row.shares).map(mLabel).join('、'),attachments:row.fileIds}))
   };
  }
  const saved=currentTab==='tickets'?cache.tickets.map(t=>Number(V7.hasTicket(t.id))).join(''):'';
@@ -744,15 +744,23 @@ function editPacking(id){
 }
 function togglePacking(id){const row=rec('packing',id);if(row&&!row.deleted&&row.owner===V7.memberId())doEdits([editRec('packing',row,{packed:!row.packed})])}
 function removePacking(id){const row=rec('packing',id);if(row&&!row.deleted&&row.owner===V7.memberId()&&confirm('移除此行李項目？'))doEdits([removeRec('packing',row)])}
+// Sheet formulas include zeroes for nonparticipants. Payers are independent.
+function expenseParticipants(shares){
+ return M.members.filter(id=>shares[id]>0);
+}
 function editExpense(id){let old=id?rec('expenses',id):null;let d=old||{title:'',type:'餐飲',card:'信用卡',date:localDate(),currency:'CAD',amount:0,rate:tripRate()?Number(tripRate().toFixed(4)):'',payer:V7.memberId(),shares:Object.fromEntries(M.members.map(m=>[m,0])),note:'',fileIds:[]};
   if(old&&old.currency==='TWD')d={...old,rate:tripRate()?Number(tripRate().toFixed(4)):''};
-  const selected = M.members.filter(member => Object.prototype.hasOwnProperty.call(d.shares, member));
+  const selected = old ? expenseParticipants(old.shares) : M.members;
   // Older records store the split amounts only. Infer equal mode only if it reproduces every cent.
   const equalShares = M.shares(M.expenseCents(old||d), selected);
   const equal = !old || selected.every(member => d.shares[member] === equalShares[member]);
   const body=`<div class="v7-amount-box">${row2(selectField('currency','原始幣別',d.currency,['CAD','TWD']),textField('amount','消費金額',d.amount||'',{type:'number',required:true,min:0.01}))}${textField('rate','交易匯率（1 CAD 換算台幣）',d.rate,{type:'number',min:0.0001,step:'0.0001'})}<div id="expense-converted" class="v7-converted"></div><small><span id="expense-rate-source"></span></small></div>`+textField('title','消費項目',d.title,{required:true})+row2(selectField('type','類型',d.type,[...new Set(['餐飲','交通','住宿','機票','體驗','購物','保險','其他',d.type])]),textField('card','付款方式',d.card))+textField('date','消費日期',d.date,{type:'date',required:true})+selectField('payer','付款人',d.payer,memberOpts())+selectField('splitMode','分攤方式',equal?'equal':'custom',[['equal','指定成員均分'],['custom','自訂每人台幣金額']])+`<div id="expense-shares" class="v7-split">${M.members.map(m=>`<div><label class="v7-check"><input type="checkbox" name="who" value="${m}" ${selected.includes(m)?'checked':''}>${esc(mLabel(m))}</label><input aria-label="${esc(mLabel(m))} 分攤台幣" class="field-input split-amount" name="share-${m}" type="number" min="0" step="0.01" value="${(d.shares[m]||0)/100}"><small data-share="${m}"></small></div>`).join('')}</div><div id="expense-balance" class="v7-note"></div>`+textField('note','備註',d.note,{area:true})+'<label class="field-label" for="vf-receipt">收據（選填，需連線上傳）</label><input id="vf-receipt" type="file" name="receipt" accept="image/jpeg,image/png,image/webp" class="field-input">'+deleteButton('expenses',old);const f=editor(old?'編輯消費':'快速記帳',body,async f=>{const currency=getv(f,'currency'),amount=getn(f,'amount'),rate=currency==='TWD'?1:getn(f,'rate'),total=Math.round(amount*rate*100),who=f.getAll('who');const shares=getv(f,'splitMode')==='equal'?M.shares(total,who):Object.fromEntries(who.map(m=>[m,Math.round(getn(f,'share-'+m)*100)]));if(!(rate>0))throw Error('請填寫交易匯率');
  if(!who.length||Object.values(shares).reduce((s,v)=>s+v,0)!==total)throw Error('請確認分攤對象和金額');
- const patch={title:getv(f,'title'),type:getv(f,'type'),card:getv(f,'card'),date:getv(f,'date'),currency,amount,rate,payer:getv(f,'payer'),shares,note:getv(f,'note'),fileIds:d.fileIds};const target=old?.id||newId('expense'),file=f.get('receipt');if(file?.size&&!CAApi.online)throw Error('離線時請先儲存文字記帳，連線後再上傳收據');const change=editRec('expenses',old,patch,target);
+ // Preserve the exact Sheet representation for unrelated edits. Omitting
+ // zero entries alone must not cause a rewrite of the participant column.
+ const unchanged=old&&M.members.every(id=>(old.shares[id]??0)===(shares[id]??0));
+ const savedShares=unchanged?old.shares:Object.fromEntries(expenseParticipants(shares).map(id=>[id,shares[id]]));
+ const patch={title:getv(f,'title'),type:getv(f,'type'),card:getv(f,'card'),date:getv(f,'date'),currency,amount,rate,payer:getv(f,'payer'),shares:savedShares,note:getv(f,'note'),fileIds:d.fileIds};const target=old?.id||newId('expense'),file=f.get('receipt');if(file?.size&&!CAApi.online)throw Error('離線時請先儲存文字記帳，連線後再上傳收據');const change=editRec('expenses',old,patch,target);
  if(!old||Object.keys(change.patch).length||$v('v7-editor-form').dataset.repair){
   await V7.submit([change]);old=rec('expenses',target);
  }
