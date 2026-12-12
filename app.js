@@ -260,6 +260,8 @@
       document.getElementById('app').innerHTML = `<div class="ticket-grid">${list.map(t => {
         const catSt = getCatStyle(t.category);
         const saved=V7.hasTicket(t.id);
+        const status=!t.offlineFile?'尚無附件':saved?'已離線保存':CAApi.online?'尚未離線保存':'未離線保存，需連線取得';
+        const mark=!t.offlineFile?'M12 8h.01M12 12v4M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0':saved?'M5 12l4 4L19 6':'M7 18a5 5 0 1 1 .6-10A7 7 0 0 1 21 11a4 4 0 0 1-2 7H7Z';
         const originalUrl = V7.ticketOriginalUrl?.(t.id) || '';
         return `
           <article class="ticket-card" data-record-id="${esc(t.id)}">
@@ -271,13 +273,20 @@
                 </div>
                 <h3 class="card-title" style="margin-bottom:0;">${esc(t.title)}</h3>
               </div>
-              ${cardMenuButton('tickets',t.id,t.title)}
+              <div class="ticket-tools">
+                <button type="button" class="ticket-status${saved?' saved':''}" title="${status}" aria-label="${status}" onclick="showToast(this.title)">
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${mark}"/></svg>
+                </button>
+                ${cardMenuButton('tickets',t.id,t.title)}
+              </div>
             </div>
             ${t.bookingCode ? `<div><span class="ticket-pnr" onclick="copyBookingCode('${escAttr(t.bookingCode)}')">🔖 ${esc(t.bookingCode)} <small style="color:var(--teal);font-family:inherit;">點此複製</small></span></div>` : ''}
             ${t.note ? `<div class="meta-list"><div class="meta-item"><span class="meta-icon">📝</span><span style="white-space:pre-line;">${esc(t.note)}</span></div></div>` : ''}
-            <div class="v7-note">來源：${esc(ticketSource(t))}${t.createdAt ? ' · ' + esc(t.createdAt) : ''}</div>
-            <div class="ticket-links"><span>${esc(ticketDays(t.id)||'尚未綁定行程或住宿')}</span></div>
-            <div class="ticket-links"><span>${!t.offlineFile?'尚無附件':saved?'✓ 已離線保存':CAApi.online?'尚未離線保存':'需連線取得'}${t.offlineFile&&(saved||CAApi.online)?` <button class="mini-btn" onclick="V7.toggleTicket('${escAttr(t.id)}')">${saved?'移除副本':'離線保存'}</button>`:''}</span></div><div class="ticket-actions">
+            <div class="ticket-hints">
+              <span>來源：${esc(ticketSource(t))}${t.createdAt ? ' · ' + esc(t.createdAt) : ''}</span>
+              <span>${esc(ticketDays(t.id)||'尚未綁定行程或住宿')}</span>
+            </div>
+            <div class="ticket-actions">
               <button class="ticket-btn primary" onclick="V7.previewTicket('${escAttr(t.id)}')" ${t.offlineFile?'':'disabled'}>預覽憑證</button>${originalUrl ? `<a class="ticket-btn" href="${esc(originalUrl)}" target="_blank" rel="noopener noreferrer">開啟原檔</a>` : `<button class="ticket-btn" onclick="V7.openTicketOriginal('${escAttr(t.id)}')" ${t.offlineFile?'':'disabled'}>開啟原檔</button>`}
             </div>
           </article>`;

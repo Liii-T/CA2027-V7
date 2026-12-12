@@ -62,7 +62,11 @@ with sync_playwright() as pw:
     page.click('[data-settings-key=more]')
     assert '旅伴異動' in page.inner_text('#v7-settings-body')
     run("V7.closeSettings();switchTab('tickets')")
-    assert all(t in page.inner_text('#app') for t in ('住宿 · 測試','第一站','尚無附件'))
+    assert all(t in page.inner_text('#app') for t in ('住宿 · 測試','第一站'))
+    assert page.get_attribute('.ticket-status','aria-label')=='尚無附件'
+    assert not page.locator('.ticket-card [onclick*="toggleTicket"]').count()
+    page.click('.ticket-status')
+    assert '尚無附件' in page.inner_text('#toast')
     run("switchTab('food');setTripFilter('category','測試');setTripFilter('region','班夫')")
     assert run("tripFilter.category==='ALL' && document.querySelectorAll('.trip-list-card').length===14")
     run("scrollTo(0,500)")
@@ -113,6 +117,14 @@ with sync_playwright() as pw:
     page.fill('#vf-checkIn','2027-02-27')
     page.fill('#vf-checkOut','2027-03-02')
     assert page.input_value('#vf-nights')=='3'
+    for width in [320,375,390,414,430,768]:
+        page.set_viewport_size({'width':width,'height':740})
+        assert run('''["checkIn","checkOut"].every(name=>{
+          const input=document.getElementById("vf-"+name);
+          return Math.abs(input.offsetWidth-input.parentElement.clientWidth)<=1 &&
+           input.form.scrollWidth<=input.form.clientWidth+1;
+        })'''),width
+    page.set_viewport_size({'width':360,'height':740})
     run("closeEditor();switchTab('itinerary');editPlan('pl')")
     page.select_option('#vf-day','Day2')
     save()
