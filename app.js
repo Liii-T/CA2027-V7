@@ -182,10 +182,22 @@
 
     function openIdentityModal(){V7.openSettings();}
     function setCurrentUser(name){if(name!==currentUser)V7.openSettings();}
+    const tabY=new Map(), tripFilters=new Map();
+    function resetTabState(){
+      tabY.clear();tripFilters.clear();
+      tripFilter={region:'ALL',category:'ALL',onlyChecked:false};
+      todoFilter={section:'ALL',priority:'ALL',onlyPending:false,mine:false};
+      expFilter={type:'ALL',payer:'ALL'};
+      wFilter={owner:'ALL',cat:'ALL',onlyBorrowed:false};
+      ticketFilter={cat:'ALL'};
+    }
     function switchTab(tabKey, btnEl) {
       CardActions.close();
       if(planDrag)finishPlanDrag(null,true);
-      if (currentTab === tabKey) return;
+      if (currentTab === tabKey) {window.scrollTo({top:0,behavior:'instant'});return}
+      tabY.set(currentTab,window.scrollY);
+      if(['exp','food','hotel'].includes(currentTab))tripFilters.set(currentTab,tripFilter);
+      if(['exp','food','hotel'].includes(tabKey))tripFilter=tripFilters.get(tabKey)||{region:'ALL',category:'ALL',onlyChecked:false};
       ++loadToken;
       currentTab = tabKey;
       updatePageChrome();
@@ -193,13 +205,8 @@
       document.getElementById('top-panel').innerHTML = '';
       document.getElementById('filters').innerHTML = '';
 
-      tripFilter = { region: 'ALL', category: 'ALL', onlyChecked: false };
-      todoFilter = { section: 'ALL', priority: 'ALL', onlyPending: false, mine: false };
-      expFilter = { type: 'ALL', payer: 'ALL' };
-      wFilter = { owner: 'ALL', cat: 'ALL', onlyBorrowed: false };
-      ticketFilter = { cat: 'ALL' };
-
       loadTab(tabKey);
+      window.scrollTo({top:tabY.get(tabKey)||0,behavior:'instant'});
       renderClocks();
     }
 
@@ -252,6 +259,7 @@
 
       document.getElementById('app').innerHTML = `<div class="ticket-grid">${list.map(t => {
         const catSt = getCatStyle(t.category);
+        const saved=V7.hasTicket(t.id);
         const originalUrl = V7.ticketOriginalUrl?.(t.id) || '';
         return `
           <article class="ticket-card" data-record-id="${esc(t.id)}">
@@ -267,8 +275,9 @@
             </div>
             ${t.bookingCode ? `<div><span class="ticket-pnr" onclick="copyBookingCode('${escAttr(t.bookingCode)}')">🔖 ${esc(t.bookingCode)} <small style="color:var(--teal);font-family:inherit;">點此複製</small></span></div>` : ''}
             ${t.note ? `<div class="meta-list"><div class="meta-item"><span class="meta-icon">📝</span><span style="white-space:pre-line;">${esc(t.note)}</span></div></div>` : ''}
-            <div style="font-size:11.5px;color:var(--text-muted);">來源：${esc(ticketSource(t))}${t.createdAt ? ' · ' + esc(t.createdAt) : ''}</div>
-            <div class="ticket-links"><span>${esc(ticketDays(t.id)||'尚未綁定行程')}</span></div><div class="ticket-actions">
+            <div class="v7-note">來源：${esc(ticketSource(t))}${t.createdAt ? ' · ' + esc(t.createdAt) : ''}</div>
+            <div class="ticket-links"><span>${esc(ticketDays(t.id)||'尚未綁定行程或住宿')}</span></div>
+            <div class="ticket-links"><span>${!t.offlineFile?'尚無附件':saved?'✓ 已離線保存':CAApi.online?'尚未離線保存':'需連線取得'}${t.offlineFile&&(saved||CAApi.online)?` <button class="mini-btn" onclick="V7.toggleTicket('${escAttr(t.id)}')">${saved?'移除副本':'離線保存'}</button>`:''}</span></div><div class="ticket-actions">
               <button class="ticket-btn primary" onclick="V7.previewTicket('${escAttr(t.id)}')" ${t.offlineFile?'':'disabled'}>預覽憑證</button>${originalUrl ? `<a class="ticket-btn" href="${esc(originalUrl)}" target="_blank" rel="noopener noreferrer">開啟原檔</a>` : `<button class="ticket-btn" onclick="V7.openTicketOriginal('${escAttr(t.id)}')" ${t.offlineFile?'':'disabled'}>開啟原檔</button>`}
             </div>
           </article>`;
@@ -556,7 +565,7 @@
       }).join('');
       const topHtml = `<section class="money-summary expense-summary${Math.max(totalText.length, averageText.length) > 12 ? ' has-long-amount' : ''}" aria-labelledby="expense-total-label">
         <div class="money-summary-primary">
-          <h2 id="expense-total-label">實付總額</h2>
+          <h2 id="expense-total-label">全團實付總額</h2>
           <p><span class="money-summary-unit">NT$</span> <strong>${totalText}</strong></p>
           <button class="mini-btn expense-settlement" onclick="showSettlement()">分帳結算 ›</button>
         </div>
@@ -589,6 +598,7 @@
       document.getElementById('filters').innerHTML = fHtml;
 
       const filtered = data.items.filter(i => (expFilter.payer === 'ALL' || i.payer === expFilter.payer) && (expFilter.type === 'ALL' || i.type === expFilter.type));
+      if(expFilter.payer!=='ALL'||expFilter.type!=='ALL')document.getElementById('filters').insertAdjacentHTML('beforeend',`<div class="v7-note">篩選小計 · ${filtered.length} 筆 · NT$ ${money(filtered.reduce((s,i)=>s+i.twd,0))}</div>`);
       if (!filtered.length) {
         document.getElementById('app').innerHTML = '<div class="state-box">沒有符合篩選的消費紀錄。</div>';
         return;
@@ -647,9 +657,9 @@
     }
 
     function buildPriceHtml(item) {
-      if (item.cad > 0) return `<span class="price-main">$${item.cad.toLocaleString()} CAD</span><span class="price-sub">約 NT$ ${Math.round(item.twd).toLocaleString()}</span>`;
-      if (item.twd > 0) return `<span class="price-main">NT$ ${Math.round(item.twd).toLocaleString()}</span><span class="price-sub">台幣報價</span>`;
-      return '<span class="price-free">免費體驗</span>';
+      if (item.cad > 0) return `<span class="price-main">$${item.cad.toLocaleString()} CAD</span><span class="price-sub">${item.twd>0?'約 NT$ '+money(item.twd):'台幣待換算'}</span>`;
+      if (item.twd > 0) return `<span class="price-main">NT$ ${money(item.twd)}</span><span class="price-sub">台幣報價</span>`;
+      return tripMode(item)==='free'?'<span class="price-free">免費</span>':'<span class="price-sub">價格待確認</span>';
     }
 
     function buildMetaHtml(item) {
@@ -657,7 +667,7 @@
       if (item.time) m.push(`<div class="meta-item"><span class="meta-icon">🕒</span><span>${esc(item.time)}</span></div>`);
       if (item.address) m.push(`<div class="meta-item"><span class="meta-icon">📍</span><span>${esc(item.address)}</span></div>`);
       if (item.feature) m.push(`<div class="meta-item"><span class="meta-icon">✨</span><span>${esc(item.feature)}</span></div>`);
-      if (item.note) m.push(`<div class="meta-item"><span class="meta-icon">📝</span><span>${esc(item.note)}</span></div>`);
+      if (tripNote(item.note)) m.push(`<div class="meta-item"><span class="meta-icon">📝</span><span>${esc(tripNote(item.note))}</span></div>`);
       return m.length ? `<div class="meta-list">${m.join('')}</div>` : '';
     }
 
@@ -671,8 +681,11 @@
       const data = cache[currentTab];
       if (!data) return;
       const focusedMenu = document.activeElement?.dataset.cardMenu === currentTab ? document.activeElement.dataset.recordId : '';
+      if(tripFilter.region!=='ALL'&&!data.items.some(i=>i.regionShort===tripFilter.region))tripFilter.region='ALL';
+      if(tripFilter.category!=='ALL'&&!data.items.some(i=>i.category===tripFilter.category&&(tripFilter.region==='ALL'||i.regionShort===tripFilter.region)))tripFilter.category='ALL';
       const filtered = getFilteredTripItems();
       const selected = filtered.filter(i => i.checked);
+      const waiting=selected.filter(i=>!i.twd&&tripMode(i)!=='free').length;
       const totalTwd = selected.reduce((s, i) => s + i.twd, 0);
       const unit = TAB_CONFIG[currentTab].unit || '項';
       const amountCell = value => `<small>NT$</small> <span>${money(value).replace(/,/g, ',<wbr>')}</span>`;
@@ -685,14 +698,14 @@
             <td>${amountCell(totalTwd)}</td>
             <td>${amountCell(totalTwd / 4)}</td>
           </tr></tbody>
-        </table>`;
+        </table>${waiting?`<div class="v7-note">${waiting} 項待確認或換算，尚未計入金額</div>`:''}`;
 
       const regions = [], categories = [];
       data.items.forEach(i => {
         if (!regions.includes(i.regionShort)) regions.push(i.regionShort);
         if ((tripFilter.region === 'ALL' || i.regionShort === tripFilter.region) && i.category && !categories.includes(i.category)) categories.push(i.category);
       });
-      if (tripFilter.category !== 'ALL' && !categories.includes(tripFilter.category)) tripFilter.category = 'ALL';
+      
 
       let fHtml = '<div class="filter-row"><button class="chip ' + (tripFilter.region === 'ALL' ? 'active' : '') + '" onclick="setTripFilter(\'region\',\'ALL\')">全部地區</button>';
       regions.forEach(r => { fHtml += `<button class="chip ${tripFilter.region === r ? 'active' : ''}" onclick="setTripFilter('region','${escAttr(r)}')">${esc(r)}</button>`; });
@@ -769,7 +782,7 @@
       document.getElementById('filters').innerHTML = fHtml;
 
       const list = items.filter(item => (wFilter.owner === 'ALL' || item.owner === wFilter.owner) && (wFilter.cat === 'ALL' || item.category === wFilter.cat) && (!wFilter.onlyBorrowed || (item.borrowers || []).includes(currentUser)));
-      if (!list.length) { document.getElementById('app').innerHTML = '<div class="state-box">目前還沒有衣物，點上方「＋ 上傳我的衣服」來分享第一件吧！</div>'; return; }
+      if (!list.length) { document.getElementById('app').innerHTML = items.length?`<div class="state-box">沒有符合條件的衣物。<button class="mini-btn" onclick="wFilter={owner:'ALL',cat:'ALL',onlyBorrowed:false};renderWardrobe()">清除篩選</button></div>`:'<div class="state-box">目前還沒有衣物，點上方「＋ 上傳我的衣服」來分享第一件吧！</div>'; return; }
 
       document.getElementById('app').innerHTML = '<div class="wardrobe-grid">' + list.map(item => {
         const catSt = getCatStyle(item.category);
@@ -800,9 +813,13 @@
       }).join('') + '</div>';
     }
 
-    function showToast(msg) { const t = document.getElementById('toast'); const message=String(msg);const kind=/失敗|錯誤|無法|未儲存|請重新/.test(message)?'error':/正在|同步保存中|刪除中|處理中|上傳中|匯入中/.test(message)?'busy':/✓|成功|已保存|已更新|已同步|已儲存|已刪除|已移除/.test(message)?'success':'info';
+    function showToast(msg,undoDelete) { const t = document.getElementById('toast'); const message=String(msg);const kind=/失敗|錯誤|無法|未儲存|請重新/.test(message)?'error':/正在|同步保存中|刪除中|處理中|上傳中|匯入中/.test(message)?'busy':/✓|成功|已保存|已更新|已同步|已儲存|已刪除|已移除/.test(message)?'success':'info';
       const paths={error:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3h.01"/>',busy:'<path d="M21 12a9 9 0 1 1-9-9"/>',success:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/>'};
-      t.dataset.kind=kind;t.innerHTML='<span class="toast-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+paths[kind]+'</svg></span><span class="toast-message"></span>';t.querySelector('.toast-message').textContent=message.replace(/^✓\s*/, '');t.classList.add('show');clearTimeout(window._toastTimer);window._toastTimer=setTimeout(()=>t.classList.remove('show'),kind==='error'?4000:2200); }
+      t.dataset.kind=kind;t.innerHTML='<span class="toast-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+paths[kind]+'</svg></span><span class="toast-message"></span>';t.querySelector('.toast-message').textContent=message.replace(/^✓\s*/, '');t.classList.add('show');clearTimeout(window._toastTimer);if(undoDelete){
+        const button=document.createElement('button');button.className='mini-btn';button.textContent='復原';
+        button.onclick=undoDelete;t.append(button);
+      }
+      window._toastTimer=setTimeout(()=>t.classList.remove('show'),undoDelete?9000:kind==='error'?4000:2200); }
     function showError(err) { document.getElementById('app').innerHTML = `<div class="state-box error">⚠️ ${esc(err.message || err)}</div>`; }
     function esc(str) { return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m])); }
     function escAttr(str) { return esc(String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')); }
@@ -847,3 +864,14 @@
 
     const EDIT_PENCIL_ICON='<svg class="ui-icon edit-pencil-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m4 16 13-13a2.83 2.83 0 0 1 4 4L8 20l-5 1z"/><path d="m14.5 5.5 4 4"/></svg>';
     const ATTACH_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.4 11.6-8.9 8.9a6 6 0 0 1-8.5-8.5l9.4-9.4a4 4 0 0 1 5.7 5.7l-9.4 9.4a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>';
+
+// Keep overflow cues tied to the actual scroll range after filtering or resize.
+function filterEdges(row){
+ row.classList.toggle('more-left',row.scrollLeft>1);
+ row.classList.toggle('more-right',row.scrollWidth>row.clientWidth+row.scrollLeft+1);
+}
+const filterBar=document.getElementById('filters');
+function updateFilterEdges(){filterBar.querySelectorAll('.filter-row').forEach(filterEdges)}
+filterBar.addEventListener('scroll',e=>{if(e.target.matches('.filter-row'))filterEdges(e.target)},true);
+new MutationObserver(updateFilterEdges).observe(filterBar,{childList:true,subtree:true});
+window.addEventListener('resize',updateFilterEdges);

@@ -264,3 +264,26 @@ body:not([data-access=locked]) .gate-scene { display: none; }
 @media (prefers-reduced-motion:reduce) {
   .v7-toggle-track, .v7-toggle-thumb { transition: none; }
 }
+
+#v7-editor [hidden] { display:none !important; }
+#v7-editor .form-body { overscroll-behavior:contain; }
+#v7-editor .segmented-options span { font-size:14px; min-height:40px; }
+#toast.show .mini-btn { pointer-events:auto; min-height:40px; background:white; color:var(--ink); }
+#toast:not(.show) button { visibility:hidden; }
+#app .ticket-links { flex-wrap:wrap; overflow-wrap:anywhere; line-height:1.55; font-size:13px; }
+#app .ticket-links span { white-space:normal; }
+#app .v7-note, #top-panel .v7-note, #filters .v7-note, #app .price-sub { font-size:13px; color:var(--text-sub); line-height:1.5; }
+#app .trip-list-main .thumb-missing:has(.trip-reaction-stack) { display:contents; }
+#app .thumb-missing > :not(.trip-reaction-stack) { display:none; }
+#app .thumb-missing .trip-reaction-stack { position:static; align-self:center; margin:0; }
+#app .mini-btn, .it-card-body .plan-quick .mini-btn { min-height:40px; font-size:13px; }
+#app .drag-handle, #app [data-card-menu], #v7-editor .form-close { min-width:40px; min-height:40px; }
+#filters .chip { min-height:38px; }
+.cal-cell.trip-day { min-height:44px; }
+.filter-row.more-left { --fade-start:transparent; }
+.filter-row.more-right { --fade-end:transparent; }
+.filter-row:is(.more-left,.more-right) {
+ -webkit-mask-image:linear-gradient(to right,var(--fade-start,black),black 18px,black calc(100% - 18px),var(--fade-end,black));
+ mask-image:linear-gradient(to right,var(--fade-start,black),black 18px,black calc(100% - 18px),var(--fade-end,black));
+}
+[data-price-fields] .form-row-2:has([name=cad]:disabled) { grid-template-columns:1fr; }

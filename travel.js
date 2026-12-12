@@ -39,10 +39,33 @@ function requestCloseEditor(){
  closeEditor();
  V7.refreshViews();
 }
-function closeEditor(){editorSerial++;editorAction=null;editorBaseline=null;const el=$v('v7-editor');el?.classList.remove('open');if($v('v7-editor-form')){$v('v7-editor-form').oninput=null;$v('v7-editor-form').onsubmit=null;$v('v7-editor-form').replaceChildren();}$v('v7-editor-error').textContent='';document.body.style.overflow=''}
+let editorOpener;
+document.addEventListener('keydown',event=>{
+ const modal=$v('v7-editor');
+ if(!modal.classList.contains('open')||document.querySelector('#trip-photo-viewer.open,#v7-detail.open'))return;
+ if(event.key==='Escape'){event.preventDefault();requestCloseEditor();return}
+ if(event.key!=='Tab')return;
+ const fields=[...modal.querySelectorAll('button,input,textarea,select,summary,a[href],[tabindex]')]
+  .filter(el=>el.tabIndex>=0&&!el.disabled&&el.getClientRects().length);
+ if(!fields.length)return;
+ const first=fields[0],last=fields[fields.length-1];
+ if(!modal.contains(document.activeElement)||document.activeElement===(event.shiftKey?first:last)){
+  event.preventDefault();(event.shiftKey?last:first).focus();
+ }
+});
+function closeEditor(){
+ const back=editorOpener;editorOpener=null;
+ if(back)queueMicrotask(()=>{
+  if($v('v7-editor').classList.contains('open')||!V7.isMember())return;
+  const target=back.el.isConnected?back.el:[...document.querySelectorAll('#app [data-card-menu]')].find(el=>el.dataset.recordId===back.id);
+  target?.focus({preventScroll:true});
+ });
+ editorSerial++;editorAction=null;editorBaseline=null;const el=$v('v7-editor');el?.classList.remove('open');if($v('v7-editor-form')){$v('v7-editor-form').oninput=null;$v('v7-editor-form').onsubmit=null;$v('v7-editor-form').replaceChildren();}$v('v7-editor-error').textContent='';document.body.style.overflow=''}
 function editor(title,body,save=null,actionLabel='儲存',after=null){
  if(!V7.isMember())return;
- closeEditor();V7.closeDetail();
+ const el=document.activeElement;
+ const origin=editorOpener||{el,id:el.closest('[data-record-id]')?.dataset.recordId};
+ closeEditor();V7.closeDetail();editorOpener=origin;
  const serial=editorSerial,form=$v('v7-editor-form'),button=$v('v7-editor-save');
  let saving=false;
  editorAction=save;$v('v7-editor-title').textContent=title;form.innerHTML=body;
@@ -50,6 +73,10 @@ function editor(title,body,save=null,actionLabel='儲存',after=null){
  button.hidden=!save;button.disabled=false;button.textContent=actionLabel;
  button.removeAttribute('aria-busy');button.classList.remove('cancel-confirm');
  $v('v7-editor-error').textContent='';$v('v7-editor').classList.add('open');document.body.style.overflow='hidden';
+ delete form.dataset.categoryChosen;
+ form.scrollTop=0;
+ form.closest('.modal-card').scrollTop=0;
+ $v('v7-editor').querySelector('.form-close').focus({preventScroll:true});
  form.onsubmit=async e=>{
   e.preventDefault();
   if(!save||saving||serial!==editorSerial)return;
@@ -78,7 +105,7 @@ function editor(title,body,save=null,actionLabel='儲存',after=null){
  return form;
 }
 async function doEdits(edits,after){try{await V7.submit(edits);after?.()}catch(e){showToast(e.message)}}
-function askRemove(kind,id){const r=rec(kind,id);if(!r||r.deleted||!confirm('確定刪除這筆紀錄？可從近期動態安全撤銷。'))return;doEdits([removeRec(kind,r)],closeEditor)}
+function askRemove(kind,id){const r=rec(kind,id);if(!r||r.deleted||!confirm('確定刪除這筆紀錄？離線刪除後可立即復原。'))return;doEdits([removeRec(kind,r)],()=>{closeEditor();V7.refreshViews()})}
 const deleteButton=(kind,r)=>r?`<button type="button" class="sheet-btn-danger" onclick="askRemove('${kind}','${r.id}')">刪除${kindLabel(kind)}</button>`:'';
 function zoneFor(d){const main=DAY_REGION_MAP[d]?.main;return main==='flight'&&d==='Day13'?'Asia/Taipei':['banff','calgary','yellowknife'].includes(main)?'America/Edmonton':'America/Vancouver'}
 function localDate(zone,now=new Date()){if(!zone){
@@ -124,7 +151,7 @@ function refreshTravelTime(){renderClocks();refreshCurrentPlan()}
 setInterval(refreshTravelTime,30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshTravelTime()});window.addEventListener('pageshow',refreshTravelTime);
 function selectCalendarDay(dayKey){selectedDayKey=dayKey;renderItinerary();renderClocks()}
-function v7ClearViews(){lastView=null;if(planDrag)finishPlanDrag(null,true);closeEditor();for(const k of Object.keys(cache))delete cache[k];plannerMap={};document.querySelectorAll('.modal-backdrop,.sheet-backdrop').forEach(el=>el.classList.remove('open'));for(const id of ['app','top-panel','filters','global-user-name','global-user-avatar','v7-settings-body','v7-detail-body','toast','v7-status','v7-public-content'])$v(id)?.replaceChildren();$v('toast')?.classList.remove('show');document.body.style.overflow=''}
+function v7ClearViews(){resetTabState();lastView=null;if(planDrag)finishPlanDrag(null,true);closeEditor();for(const k of Object.keys(cache))delete cache[k];plannerMap={};document.querySelectorAll('.modal-backdrop,.sheet-backdrop').forEach(el=>el.classList.remove('open'));for(const id of ['app','top-panel','filters','global-user-name','global-user-avatar','v7-settings-body','v7-detail-body','toast','v7-status','v7-public-content'])$v(id)?.replaceChildren();$v('toast')?.classList.remove('show');document.body.style.overflow=''}
 function v7Activate(meta,member,keepTab=false){v7ClearViews();MEMBERS=meta.members.map(x=>x.label);MEMBER_AVATARS=Object.fromEntries(meta.members.map(x=>[x.label,x.settingsAvatar||x.avatar||'']));DAY_REGION_MAP=meta.days||{};tripStart=meta.startDate;currentUser=member.label;hasPickedIdentity=true;if(!keepTab){currentTab='itinerary';selectedDayKey=todayDay()||(localDate('Asia/Taipei')>fixedItineraryDate('Day13')?'Day13':'Day1')}document.querySelector('.brand-copy span').textContent='2/24 - 3/8';updatePageChrome();renderMemberPills();refreshModelViews()}
 // Track the last actually displayed projection, including changes deferred while editing.
 let lastView=null;
@@ -220,7 +247,7 @@ function refreshModelViews(force=false){
     el.textContent=count+' 項';el.setAttribute('aria-label',count+' 項行程');
    }
    break;
-  case 'tickets':render=dirty('tickets','plans','files')||saved!==old.saved;break;
+  case 'tickets':render=dirty('tickets','plans','hotel','files')||saved!==old.saved;break;
   case 'todo':render=date!==old.date||dirty('todo')&&!patchChecks(previous.todo,r.todo,diff.todo);break;
   case 'expenses':render=dirty('expenses','transfers','files');break;
   case 'wardrobe':render=dirty('wardrobe','files');break;
@@ -239,15 +266,19 @@ function refreshModelViews(force=false){
 function loadTab(){refreshModelViews(true)}
 function navigateTo(address){if(!String(address||'').trim()){showToast('尚未設定地址');return}window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address),'_blank','noopener,noreferrer')}
 function scheduledDays(id){return [...new Set(active('plans').filter(x=>x.sourceId===id).map(x=>x.day))].sort((a,b)=>Number(a.slice(3))-Number(b.slice(3))).map(d=>d+' '+DAY_REGION_MAP[d]?.dateShort).join(' · ')}
-function ticketDays(id){return [...new Set(active('plans').filter(x=>x.ticketIds.includes(id)).map(x=>x.day))].join('、')}
-function isOverdue(item){return !item.done&&/^\d{4}-\d\d-\d\d$/.test(item.due)&&item.due<localDate('Asia/Taipei')}
+function ticketDays(id){
+ const plans=active('plans').filter(x=>x.ticketIds.includes(id)).map(x=>x.day+' · '+x.title);
+ const hotels=active('hotel').filter(x=>x.ticketIds.includes(id)).map(x=>'住宿 · '+x.name);
+ return [...new Set([...plans,...hotels])].join('、');
+}
+function isOverdue(item){return !item.done&&/^\d{4}-\d\d-\d\d(?: · |$)/.test(item.due)&&item.due.slice(0,10)<localDate('Asia/Taipei')}
 function planDefaults(day,slot){return {day,slot,title:'',meta:'',source:'自訂',sourceId:'',address:'',start:'',end:'',timezone:'',state:'pending',reason:'',ticketIds:[],order:Math.max(-1,...active('plans').filter(p=>p.day===day&&p.slot===slot).map(p=>p.order))+1}}
 function openAddSheet(slot){editPlan(null,{day:selectedDayKey,slot})}
 function openEditSheet(day,idx){const p=plannerMap[day]?.[idx];if(p)editPlan(p.id)}
 function editPlan(id,preset={},copy=false){
  const old=id?rec('plans',id):null;
  const d={...planDefaults(preset.day||selectedDayKey,preset.slot||'早'),...(old?M.fields('plans',old):{}),...preset};
- const pickDay=!!preset.pickDay||copy;
+ const pickDay=!!old||!!preset.pickDay||copy;
  delete d.pickDay;
  if(copy){d.state='pending';d.reason=''}
  const sources=['exp','food','hotel'].flatMap(k=>active(k).filter(r=>r.checked||r.id===d.sourceId).map(r=>({id:r.id,label:kindLabel(k)+' · '+r.region+' · '+r.name})));
@@ -256,13 +287,13 @@ function editPlan(id,preset={},copy=false){
  const picker=`<div class="plan-source-field" ${selected?'':'hidden'}><input type="hidden" name="sourceId" value="${esc(d.sourceId)}"><small class="plan-source-label" ${selected?'':'hidden'}>${selected?'已綁定：'+esc(selected.label):''}</small><div id="plan-source-menu" class="plan-source-menu" hidden><button type="button" data-source="">手動輸入</button>${sources.map(x=>`<button type="button" data-source="${esc(x.id)}">${esc(x.label)}</button>`).join('')||'<small>尚無已勾選的規劃項目</small>'}</div></div>`;
  const tickets=`<div class="plan-ticket-field"><button type="button" class="sheet-btn-sec plan-ticket-toggle" aria-expanded="false" aria-controls="plan-ticket-options">${d.ticketIds.length?'憑證 '+d.ticketIds.length+' 份':'＋ 加入憑證'}</button><div id="plan-ticket-options" hidden>${multiField('ticketIds','選擇憑證',ticketOpts(),d.ticketIds)}</div></div>`;
  const title=copy?'複製行程':old?'編輯行程':'新增行程';
- const html=nameField+picker+(pickDay?selectField('day','導入日期',d.day,dayOpts()):'')+segmentedField('slot','主要時段',d.slot,[['早','早'],['午','中'],['晚','晚']])+textField('address','地址／導航目的地',d.address)+textField('meta','詳細備註',d.meta,{area:true,placeholder:'交通方式、注意事項，或需要補充的時間'})+tickets+(d.state==='cancelled'?`<div class="v7-note">已取消 · ${esc(d.reason)}（可於行程卡片恢復）</div>`:d.state==='done'?'<div class="v7-note">✓ 已完成（可於行程卡片切換）</div>':'')+(!copy&&old?deleteButton('plans',old):'');
+ const html=nameField+picker+(pickDay?selectField('day',old?'行程日期':'導入日期',d.day,dayOpts()):'')+segmentedField('slot','主要時段',d.slot,[['早','早'],['午','中'],['晚','晚']])+textField('address','地址／導航目的地',d.address)+textField('meta','詳細備註',d.meta,{area:true,placeholder:'交通方式、注意事項，或需要補充的時間'})+tickets+(d.state==='cancelled'?`<div class="v7-note">已取消 · ${esc(d.reason)}（可於行程卡片恢復）</div>`:d.state==='done'?'<div class="v7-note">✓ 已完成（可於行程卡片切換）</div>':'')+(!copy&&old?deleteButton('plans',old):'');
  const form=editor(title,html,async f=>{
   const day=pickDay?getv(f,'day'):d.day,slot=getv(f,'slot'),src=getv(f,'sourceId'),sKind=['exp','food','hotel'].find(k=>rec(k,src));
   const r={...d,day,slot,title:getv(f,'title'),meta:getv(f,'meta'),source:src?kindLabel(sKind):old?.sourceId?'自訂':d.source,sourceId:src,address:getv(f,'address'),timezone:d.timezone,state:d.state,reason:d.state==='cancelled'?d.reason:'',ticketIds:f.getAll('ticketIds')};
   if(copy||!old||day!==old.day||slot!==old.slot)r.order=planDefaults(day,slot).order;
   const target=copy||!old?newId('plan'):old.id;
-  const edits=[editRec('plans',copy?null:old,r,target)];selectedDayKey=day;await V7.submit(edits)
+  const edits=[editRec('plans',copy?null:old,r,target)];await V7.submit(edits);selectedDayKey=day;if(currentTab==='itinerary')renderItinerary()
  },'儲存行程');
  if(!form)return;
  const toggle=form.querySelector('.plan-source-toggle'),menu=form.querySelector('.plan-source-menu'),label=form.querySelector('.plan-source-label'),sourceField=form.querySelector('.plan-source-field');
@@ -333,26 +364,52 @@ function tripRate(){
  const value=V7.meta()?.cadTwdRate;
  return Number.isFinite(value)&&value>0&&value<=10000?value:null;
 }
+// The shared V7 schema normalizes blanks to zero. Reserve an explicit note line for free entries.
+const freeLine='【免費】';
+function tripNote(note){return String(note||'').replace(/^【免費】(?:\r?\n|$)/,'')}
+function tripMode(r){
+ if(r.cad>0)return 'CAD';
+ if(r.twd>0)return 'TWD';
+ return tripNote(r.note)!==(r.note||'')?'free':'unknown';
+}
 function connectTripPrice(form,original,rate){
- const {cad,twd}=form.elements;
+ const {cad,twd,priceMode,manualPrice,checkIn,checkOut,nights}=form.elements;
  const hint=form.querySelector('[data-price-hint]');
- const manual=form.querySelector('[data-manual-price]');
- const originalTwd=twd.value;
+ let manualTwd=original.cad?'':twd.value,override,previous='';
  function refresh(){
-  const changed=Number(cad.value)!==original.cad;
-  const auto=Number(cad.value)>0&&!manual.checked;
-  const estimate=auto&&changed;
+  const mode=priceMode.value,auto=mode==='CAD'&&!manualPrice?.checked;
+  if(previous==='TWD')manualTwd=twd.value;
+  if(previous==='override')override=twd.value;
+  previous=mode==='CAD'&&!auto?'override':mode;
+  cad.disabled=mode!=='CAD';
+  twd.disabled=mode!=='TWD'&&mode!=='CAD';
+  cad.closest('.v7-field').hidden=cad.disabled;
+  twd.closest('.v7-field').hidden=twd.disabled;
+  if(manualPrice)manualPrice.closest('label').hidden=mode!=='CAD';
+  form.querySelector('[data-price-fields]').hidden=twd.disabled;
   twd.readOnly=auto;
-  if(!manual.checked){
-   twd.value=!changed?originalTwd:estimate&&rate?String(Math.round(Number(cad.value)*rate)):'';
-  }
+  if(auto)twd.value=Number(cad.value)===original.cad?(original.twd||''):
+    cad.value&&rate?Math.round(Number(cad.value)*rate):'';
+  else if(mode==='TWD')twd.value=manualTwd;
+  else if(mode==='CAD')twd.value=override??twd.value;
   const stale=V7.meta()?.cadTwdRateStale||!CAApi.online;
-  hint.textContent=(rate?'體驗 E2 · 1 CAD ≈ NT$ '+Number(rate.toFixed(6))+(stale?'（上次匯率）':''):'暫無匯率')+
-   (manual.checked?' · 僅適用於無公式的台幣欄':estimate?' · 試算表公式優先':'');
+  hint.textContent=mode==='free'?'免費 · 試算表備註會標記【免費】':mode==='unknown'?'價格待確認，暫不計入金額':
+   !auto?'直接採用台幣報價，僅可同步至沒有台幣公式的列':
+   (rate?'體驗 E2 · 1 CAD ≈ NT$ '+Number(rate.toFixed(6))+(stale?'（上次匯率）':''):'暫無匯率')+(cad.value&&!twd.value?' · 台幣待換算':' · 試算表公式優先');
  }
- cad.addEventListener('input',refresh);
- manual.addEventListener('change',refresh);
+ cad.oninput=refresh;
+ for(const radio of priceMode)radio.onchange=refresh;
+ if(manualPrice)manualPrice.onchange=refresh;
  refresh();
+ if(nights){
+  const calculate=()=>{
+   nights.readOnly=!!(checkIn.value&&checkOut.value);
+   if(nights.readOnly)nights.value=Math.max(0,(Date.parse(checkOut.value)-Date.parse(checkIn.value))/86400000);
+  };
+  checkIn.oninput=checkOut.oninput=calculate;
+  calculate();
+ }
+ editorBaseline=editorFieldSnapshot(form);
 }
 function editTrip(kind,id){
  if(!['exp','food','hotel'].includes(kind))return;
@@ -364,17 +421,26 @@ function editTrip(kind,id){
   +selectField('region','地區',d.region,regions.length?regions:[d.region])
   +(kind==='exp'?'':textField('category','類別',d.category,{required:true}))
   +textField('time','時間／營業時間',d.time)+textField('address','地址',d.address)
-  +textField('feature','推薦特色',d.feature,{area:true})+textField('note','備註',d.note,{area:true})
-  +row2(textField('cad','CAD 預估費用',d.cad||'',{type:'number'}),textField('twd','TWD 預估費用',d.twd||'',{type:'number'}))
+  +textField('feature','推薦特色',d.feature,{area:true})+textField('note','備註',tripNote(d.note),{area:true})
+  +segmentedField('priceMode','計價方式',tripMode(d),['CAD','TWD',['free','免費'],['unknown','待確認']])
+  +'<div data-price-fields>'+row2(textField('cad','CAD 預估費用',d.cad||'',{type:'number'}),textField('twd','TWD 預估費用',d.twd||'',{type:'number'}))+'</div>'
   +'<div class="v7-note" data-price-hint aria-live="polite"></div>'
-  +(kind==='exp'?'<input hidden type="checkbox" data-manual-price>':'<label class="v7-check"><input type="checkbox" name="manualPrice" data-manual-price>使用手動台幣報價</label>')
+  +(kind==='exp'?'':'<label class="v7-check"><input type="checkbox" name="manualPrice" data-manual-price>使用手動台幣報價</label>')
   +ratingField(d.rating)+textField('linkUrl','外部網址',d.linkUrl,{type:'url'})+checkField('checked','已加入規劃',d.checked);
  if(kind==='hotel')body+=row2(textField('checkIn','入住日期',d.checkIn,{type:'date'}),textField('checkOut','退房日期',d.checkOut,{type:'date'}))
   +row2(textField('checkInTime','入住時間',d.checkInTime,{type:'time'}),textField('checkOutTime','退房時間',d.checkOutTime,{type:'time'}))
   +textField('nights','住宿晚數',d.nights,{type:'number',step:'1'})+multiField('ticketIds','住宿憑證',ticketOpts(),d.ticketIds);
  const priceForm=editor((old?'編輯':'新增')+kindLabel(kind),body+deleteButton(kind,old),async form=>{
   const patch={...M.fields(kind,d),...Object.fromEntries(['name','region','time','address','feature','note','rating','linkUrl'].map(key=>[key,getv(form,key)])),category:kind==='exp'?d.category:getv(form,'category'),cad:getn(form,'cad'),twd:getn(form,'twd'),checked:form.has('checked')};
+  const mode=getv(form,'priceMode');
+  if(mode!=='CAD')patch.cad=0;
+  if(mode==='unknown'||mode==='free')patch.twd=0;
+  if(mode==='free')patch.note=[freeLine,patch.note].filter(Boolean).join('\n');
+  if(mode==='unknown'&&tripNote(patch.note)!==patch.note)throw Error('備註首行【免費】為免費標記，請移除或改選免費');
+  if(patch.note.length>2000)throw Error('備註含免費標記最多 2000 字');
+  if((mode==='CAD'&&!patch.cad)||(mode==='TWD'&&!patch.twd))throw Error('請輸入正數金額，或改選免費、待確認');
   if(kind==='hotel'){
+   if(getv(form,'checkIn')&&getv(form,'checkOut')&&getv(form,'checkOut')<=getv(form,'checkIn'))throw Error('退房日須晚於入住日');
    Object.assign(patch,Object.fromEntries(['checkIn','checkOut','checkInTime','checkOutTime','nights'].map(key=>[key,getv(form,key)])),{ticketIds:form.getAll('ticketIds')});
    if(patch.checkIn&&patch.checkOut)patch.nights=String(Math.round((Date.parse(patch.checkOut)-Date.parse(patch.checkIn))/86400000));
   }
@@ -384,7 +450,6 @@ function editTrip(kind,id){
    else if(kind==='exp')patch.twd=0;
    else throw Error('尚無 E2 匯率，請先同步或選擇手動台幣報價');
   }
-  if(kind==='exp'&&!patch.cad&&patch.twd&&patch.twd!==d.twd)throw Error('體驗的台幣由公式計算，請填寫 CAD');
   await V7.submit([editRec(kind,old,patch)]);
  });
  if(priceForm)connectTripPrice(priceForm,d,rate);
@@ -537,14 +602,18 @@ function editTodo(id){
  if(old?.section&&!sections.includes(old.section))sections.push(old.section);
  if(!sections.length)sections.push('一般待辦');
  const record=old||{title:'',section:sections[0],priority:'中',owner:V7.memberId(),due:'',budget:'',note:'',linkUrl:'',done:false};
+ const [,date='',description='']=/^(\d{4}-\d\d-\d\d)(?: · (.*))?$/.exec(record.due)||[];
  const body=textField('title','待辦事項',record.title,{required:true})
   +selectField('section','分類',record.section,sections)
   +segmentedField('priority','優先度',record.priority,['高','中','低'])
   +todoOwnerField(record.owner)
-  +textField('due','期限／完成時間',record.due)+textField('budget','費用／預算',record.budget)
+  +textField('due','期限日期',date,{type:'date'})+textField('dueText','完成時間／條件',date?description:record.due)+textField('budget','費用／預算',record.budget)
   +textField('note','詳細說明',record.note,{area:true})+textField('linkUrl','連結',record.linkUrl,{type:'url'})
   +checkField('done','已完成',record.done)+deleteButton('todo',old);
  editor(old?'編輯待辦':'新增待辦',body,async form=>{
+  const due=[getv(form,'due'),getv(form,'dueText')].filter(Boolean).join(' · ');
+  if(due.length>180)throw Error('期限和說明合計最多 180 字');
+  form.set('due',due);
   await V7.submit([editRec('todo',old,{...Object.fromEntries(['title','section','priority','owner','due','budget','note','linkUrl'].map(key=>[key,getv(form,key)])),done:form.has('done')})]);
  });
 }
@@ -626,7 +695,14 @@ function updatePackingCategory(form){
 function choosePackingClothing(button,id){
  const form=button.closest('form'),clothing=rec('wardrobe',id);
  form.elements.clothingId.value=id;
- if(clothing)form.elements.title.value=clothing.name;
+ const title=form.elements.title;
+ form.querySelector('[data-use-name]')?.remove();
+ if(clothing&&!title.value.trim())title.value=clothing.name;
+ if(clothing&&title.value!==clothing.name){
+  const use=document.createElement('button');use.type='button';use.className='mini-btn';use.dataset.useName='';
+  use.textContent='改用衣物名稱';use.onclick=()=>{title.value=clothing.name;use.remove()};
+  title.after(use);
+ }
  if(form.dataset.categoryChosen!=='true'&&clothing)form.elements.category.value='衣物';
  updatePackingCategory(form);
  const picker=button.closest('.form-picker');
@@ -658,12 +734,15 @@ function editPacking(id){
 }
 function togglePacking(id){const row=rec('packing',id);if(row&&!row.deleted&&row.owner===V7.memberId())doEdits([editRec('packing',row,{packed:!row.packed})])}
 function removePacking(id){const row=rec('packing',id);if(row&&!row.deleted&&row.owner===V7.memberId()&&confirm('移除此行李項目？'))doEdits([removeRec('packing',row)])}
-function editExpense(id){let old=id?rec('expenses',id):null;const d=old||{title:'',type:'餐飲',card:'信用卡',date:localDate(),currency:'CAD',amount:0,rate:tripRate()?Number(tripRate().toFixed(4)):23,payer:V7.memberId(),shares:Object.fromEntries(M.members.map(m=>[m,0])),note:'',fileIds:[]};
+function editExpense(id){let old=id?rec('expenses',id):null;let d=old||{title:'',type:'餐飲',card:'信用卡',date:localDate(),currency:'CAD',amount:0,rate:tripRate()?Number(tripRate().toFixed(4)):'',payer:V7.memberId(),shares:Object.fromEntries(M.members.map(m=>[m,0])),note:'',fileIds:[]};
+  if(old&&old.currency==='TWD')d={...old,rate:tripRate()?Number(tripRate().toFixed(4)):''};
   const selected = M.members.filter(member => Object.prototype.hasOwnProperty.call(d.shares, member));
   // Older records store the split amounts only. Infer equal mode only if it reproduces every cent.
-  const equalShares = M.shares(M.expenseCents(d), selected);
+  const equalShares = M.shares(M.expenseCents(old||d), selected);
   const equal = !old || selected.every(member => d.shares[member] === equalShares[member]);
-  const body=`<div class="v7-amount-box">${row2(selectField('currency','原始幣別',d.currency,['CAD','TWD']),textField('amount','消費金額',d.amount||'',{type:'number',required:true,min:0.01}))}${textField('rate','交易匯率（1 CAD = TWD；手動輸入）',d.rate,{type:'number',min:0.0001,step:'0.0001'})}<div id="expense-converted" class="v7-converted"></div><small>匯率為手動試算，非即時報價，儲存後保留本筆交易匯率。</small></div>`+textField('title','消費項目',d.title,{required:true})+row2(selectField('type','類型',d.type,[...new Set(['餐飲','交通','住宿','機票','體驗','購物','保險','其他',d.type])]),textField('card','付款方式',d.card))+textField('date','消費日期',d.date,{type:'date',required:true})+selectField('payer','付款人',d.payer,memberOpts())+selectField('splitMode','分攤方式',equal?'equal':'custom',[['equal','指定成員均分'],['custom','自訂每人台幣金額']])+`<div id="expense-shares" class="v7-split">${M.members.map(m=>`<div><label class="v7-check"><input type="checkbox" name="who" value="${m}" ${selected.includes(m)?'checked':''}>${esc(mLabel(m))}</label><input aria-label="${esc(mLabel(m))} 分攤台幣" class="field-input split-amount" name="share-${m}" type="number" min="0" step="0.01" value="${(d.shares[m]||0)/100}"><small data-share="${m}"></small></div>`).join('')}</div><div id="expense-balance" class="v7-note"></div>`+textField('note','備註',d.note,{area:true})+'<label class="field-label" for="vf-receipt">收據（選填，需連線上傳）</label><input id="vf-receipt" type="file" name="receipt" accept="image/jpeg,image/png,image/webp" class="field-input">'+deleteButton('expenses',old);const f=editor(old?'編輯消費':'快速記帳',body,async f=>{const currency=getv(f,'currency'),amount=getn(f,'amount'),rate=currency==='TWD'?1:getn(f,'rate'),total=Math.round(amount*rate*100),who=f.getAll('who');const shares=getv(f,'splitMode')==='equal'?M.shares(total,who):Object.fromEntries(who.map(m=>[m,Math.round(getn(f,'share-'+m)*100)]));const patch={title:getv(f,'title'),type:getv(f,'type'),card:getv(f,'card'),date:getv(f,'date'),currency,amount,rate,payer:getv(f,'payer'),shares,note:getv(f,'note'),fileIds:d.fileIds};const target=old?.id||newId('expense'),file=f.get('receipt');if(file?.size&&!CAApi.online)throw Error('離線時請先儲存文字記帳，連線後再上傳收據');const change=editRec('expenses',old,patch,target);
+  const body=`<div class="v7-amount-box">${row2(selectField('currency','原始幣別',d.currency,['CAD','TWD']),textField('amount','消費金額',d.amount||'',{type:'number',required:true,min:0.01}))}${textField('rate','交易匯率（1 CAD 換算台幣）',d.rate,{type:'number',min:0.0001,step:'0.0001'})}<div id="expense-converted" class="v7-converted"></div><small><span id="expense-rate-source"></span></small></div>`+textField('title','消費項目',d.title,{required:true})+row2(selectField('type','類型',d.type,[...new Set(['餐飲','交通','住宿','機票','體驗','購物','保險','其他',d.type])]),textField('card','付款方式',d.card))+textField('date','消費日期',d.date,{type:'date',required:true})+selectField('payer','付款人',d.payer,memberOpts())+selectField('splitMode','分攤方式',equal?'equal':'custom',[['equal','指定成員均分'],['custom','自訂每人台幣金額']])+`<div id="expense-shares" class="v7-split">${M.members.map(m=>`<div><label class="v7-check"><input type="checkbox" name="who" value="${m}" ${selected.includes(m)?'checked':''}>${esc(mLabel(m))}</label><input aria-label="${esc(mLabel(m))} 分攤台幣" class="field-input split-amount" name="share-${m}" type="number" min="0" step="0.01" value="${(d.shares[m]||0)/100}"><small data-share="${m}"></small></div>`).join('')}</div><div id="expense-balance" class="v7-note"></div>`+textField('note','備註',d.note,{area:true})+'<label class="field-label" for="vf-receipt">收據（選填，需連線上傳）</label><input id="vf-receipt" type="file" name="receipt" accept="image/jpeg,image/png,image/webp" class="field-input">'+deleteButton('expenses',old);const f=editor(old?'編輯消費':'快速記帳',body,async f=>{const currency=getv(f,'currency'),amount=getn(f,'amount'),rate=currency==='TWD'?1:getn(f,'rate'),total=Math.round(amount*rate*100),who=f.getAll('who');const shares=getv(f,'splitMode')==='equal'?M.shares(total,who):Object.fromEntries(who.map(m=>[m,Math.round(getn(f,'share-'+m)*100)]));if(!(rate>0))throw Error('請填寫交易匯率');
+ if(!who.length||Object.values(shares).reduce((s,v)=>s+v,0)!==total)throw Error('請確認分攤對象和金額');
+ const patch={title:getv(f,'title'),type:getv(f,'type'),card:getv(f,'card'),date:getv(f,'date'),currency,amount,rate,payer:getv(f,'payer'),shares,note:getv(f,'note'),fileIds:d.fileIds};const target=old?.id||newId('expense'),file=f.get('receipt');if(file?.size&&!CAApi.online)throw Error('離線時請先儲存文字記帳，連線後再上傳收據');const change=editRec('expenses',old,patch,target);
  if(!old||Object.keys(change.patch).length){
   await V7.submit([change]);old=rec('expenses',target);
  }
@@ -671,11 +750,15 @@ function editExpense(id){let old=id?rec('expenses',id):null;const d=old||{title:
     if (!f) return;
     const cad = f.elements.currency.value === 'CAD';
     f.elements.rate.disabled = !cad;
+    f.elements.rate.closest('.v7-field').hidden=!cad;
+    const rate=Number(f.elements.rate.value);
+    const source=old&&old.currency==='CAD'?'原交易匯率':V7.meta()?.cadTwdRateStale||!CAApi.online?'體驗 E2 · 上次匯率':'體驗 E2';
+    $v('expense-rate-source').textContent=!cad?'台幣直接記帳':!rate?'請輸入交易匯率':(rate===Number(d.rate)?source:'手動輸入')+' · 儲存後固定本筆匯率';
     for (const person of f.querySelectorAll('[name="who"]')) {
       f.elements['share-' + person.value].disabled = !person.checked;
     }
     const fd = new FormData(f);
-    const total=Math.round(getn(fd,'amount')*(cad?getn(fd,'rate'):1)*100),who=fd.getAll('who'),custom=fd.get('splitMode')==='custom',shares=custom?Object.fromEntries(who.map(m=>[m,Math.round(getn(fd,'share-'+m)*100)])):M.shares(total,who);$v('expense-converted').textContent='NT$ '+money(total/100);for(const m of M.members){f.elements['share-'+m].hidden=!custom;f.querySelector('[data-share="'+m+'"]').textContent=who.includes(m)?'NT$ '+money((shares[m]||0)/100):'不參與分攤'}const sum=Object.values(shares).reduce((a,b)=>a+b,0);$v('expense-balance').textContent=sum===total&&who.length?'分攤金額已平衡':'尚差 NT$ '+money((total-sum)/100)+'，請確認分攤對象及金額'}if(f)f.oninput=update;update()}
+    const total=Math.round(getn(fd,'amount')*(cad?getn(fd,'rate'):1)*100),who=fd.getAll('who'),custom=fd.get('splitMode')==='custom',shares=custom?Object.fromEntries(who.map(m=>[m,Math.round(getn(fd,'share-'+m)*100)])):M.shares(total,who);$v('expense-converted').textContent=cad&&!rate?'台幣待換算':'NT$ '+money(total/100);for(const m of M.members){f.elements['share-'+m].hidden=!custom;f.querySelector('[data-share="'+m+'"]').textContent=who.includes(m)?'NT$ '+money((shares[m]||0)/100):'不參與分攤'}const sum=Object.values(shares).reduce((a,b)=>a+b,0);$v('expense-balance').textContent=cad&&!rate?'請補上匯率':!who.length?'請選擇分攤對象':sum===total?'分攤金額已平衡':(sum>total?'已超出 NT$ ':'尚差 NT$ ')+money(Math.abs(total-sum)/100)+'，請確認分攤對象及金額'}if(f)f.oninput=update;update()}
 function showSettlement(){const s=M.totals(V7.data());editor('旅費分帳與結算',`<div class="v7-note">依逐筆分攤金額計算，已記錄轉帳將調整剩餘應收應付。不是銀行實際轉帳。</div><div class="v7-set-group">${M.members.map(m=>`<div class="v7-set-row"><span>${esc(mLabel(m))}<small>個人花費 NT$ ${money(s.s[m].spent/100)}</small></span><b>${s.s[m].settle>=0?'應收':'應付'} NT$ ${money(Math.abs(s.s[m].settle)/100)}</b></div>`).join('')}</div><h3 class="modal-title">建議轉帳</h3>${s.transfers.map(t=>`<div class="v7-set-row"><span>${esc(mLabel(t.from))} → ${esc(mLabel(t.to))}<small>NT$ ${money(t.amount/100)}</small></span>${[t.from,t.to].includes(V7.memberId())?`<button type="button" class="mini-btn" onclick="recordTransfer('${t.from}','${t.to}',${t.amount})">記錄已轉帳</button>`:''}</div>`).join('')||'<div class="v7-note">全部已結清</div>'}<h3 class="modal-title">已記錄轉帳</h3>${active('transfers').map(t=>`<div class="v7-set-row"><span>${esc(mLabel(t.from))} → ${esc(mLabel(t.to))}<small>${esc(t.date)} · NT$ ${money(t.amount/100)}</small></span>${[t.from,t.to].includes(V7.memberId())?`<button type="button" class="del-btn" onclick="removeTransfer('${t.id}')">移除</button>`:''}</div>`).join('')||'<div class="v7-note">尚未記錄轉帳</div>'}`)}
 function recordTransfer(from,to,amount){const latest=M.totals(V7.data()).transfers.find(t=>t.from===from&&t.to===to&&t.amount===amount);if(!latest){showToast('結算資料已更新，請重新確認');return}if(!confirm('確認實際已轉帳 NT$ '+money(amount/100)+'？這只是記錄，不會發送款項。'))return;doEdits([editRec('transfers',null,{from,to,amount,note:'依結算建議記錄',date:localDate()})],showSettlement)}
 function removeTransfer(id){const r=rec('transfers',id);if(r&&confirm('移除轉帳紀錄並重新計算結算？'))doEdits([removeRec('transfers',r)],showSettlement)}
