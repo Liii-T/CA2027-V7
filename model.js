@@ -75,18 +75,33 @@ const CA_MODEL=(()=>{
  function expenseCents(f){return Math.round(f.amount*f.rate*100)}
  function shares(total,who){if(!who.length)return {};const q=Math.floor(total/who.length),r=total-q*who.length;return Object.fromEntries(who.map((id,i)=>[id,q+(i<r?1:0)]))}
  function totals(m){const s=Object.fromEntries(members.map(x=>[x,{spent:0,settle:0}]));let cad=0,twd=0;for(const e of active(m,'expenses')){const v=expenseCents(e);twd+=v;cad+=e.currency==='CAD'?e.amount:0;s[e.payer].settle+=v;for(const [id,c] of Object.entries(e.shares)){s[id].spent+=c;s[id].settle-=c}}for(const t of active(m,'transfers')){s[t.from].settle+=t.amount;s[t.to].settle-=t.amount}const bal=Object.fromEntries(members.map(x=>[x,s[x].settle])),out=[];for(const from of members){for(const to of members){if(bal[from]>=0||bal[to]<=0)continue;const amount=Math.min(-bal[from],bal[to]);bal[from]+=amount;bal[to]-=amount;out.push({from,to,amount})}}return {s,cad,twd,transfers:out}}
- function apply(m,op,actor,now=Date.now(),internal=false){one(actor,members);if(!op||!safeId(op.opId))fail('VALIDATION','操作 ID 錯誤');if(m.receipts[op.opId]){if(m.receipts[op.opId]!==actor)fail('FORBIDDEN','操作不屬於此身分');return m}if(Object.keys(m.receipts).length>=4000)fail('LIMIT','測試操作容量已滿');if(!Array.isArray(op.edits)||!op.edits.length||op.edits.length>50)fail('VALIDATION','操作數量錯誤');const next=clone(m),seen=new Set(),before=[],after=[];const seq=m.seq+1;
+ function apply(m,op,actor,now=Date.now(),internal=false){one(actor,members);if(!op||!safeId(op.opId))fail('VALIDATION','操作 ID 錯誤');if(m.receipts[op.opId]){if(m.receipts[op.opId]!==actor)fail('FORBIDDEN','操作不屬於此身分');return m}if(Object.keys(m.receipts).length>=4000)fail('LIMIT','測試操作容量已滿');if(!Array.isArray(op.edits)||!op.edits.length||op.edits.length>50)fail('VALIDATION','操作數量錯誤');// Each edit replaces its row. Copy only touched maps and the mutable ledgers.
+  const next={...m,records:{...m.records},history:m.history.slice(),receipts:{...m.receipts}},seen=new Set(),before=[],after=[];const seq=m.seq+1;
   for(const ed of op.edits){const {kind:k,id:i,baseRev,patch,remove}=ed;if(!kinds.includes(k)||!safeId(i)||seen.has(k+':'+i))fail('VALIDATION','資料識別錯誤');seen.add(k+':'+i);const old=get(next,k,i);if((old?.rev||0)!==baseRev)fail('CONFLICT','其他旅伴已更新此資料，請確認後再同步');if(k==='files'&&!internal)fail('FORBIDDEN','不能直接編輯檔案');if(old?.deleted&&!internal&&!remove){
     const votingAgain=k==='votes'&&old.owner===actor&&patch?.owner===actor&&patch.target===old.target&&patch.choice;
     if(!votingAgain)fail('CONFLICT','紀錄已刪除，不能直接恢復');
    }if(old?.deleted&&remove)fail('CONFLICT','資料已移除');if(remove){if(!old)fail('NOT_FOUND','找不到資料');if(['packing','votes','wardrobe'].includes(k)&&old.owner!==actor)fail('FORBIDDEN','只能刪除自己的紀錄');if(k==='transfers'&&old.from!==actor&&old.to!==actor)fail('FORBIDDEN','只能移除自己的轉帳');if(k==='tickets'&&active(next,'plans').concat(active(next,'hotel')).some(p=>p.ticketIds.includes(i)))fail('VALIDATION','請先解除行程或住宿的憑證綁定');if(['exp','food','hotel'].includes(k)&&active(next,'plans').some(p=>p.sourceId===i))fail('VALIDATION','請先解除來源行程綁定')}
    else{if(!patch||typeof patch!=='object'||Array.isArray(patch)||Object.keys(patch).some(f=>!schemas[k].split(' ').includes(f)))fail('VALIDATION','欄位不在允許範圍');if(!internal&&('fileId'in patch||'fileIds'in patch||'image'in patch||'images'in patch)&&Object.entries(patch).some(([f,v])=>['fileId','fileIds','image','images'].includes(f)&&JSON.stringify(v)!==JSON.stringify(old?.[f])&&!(v===''||Array.isArray(v)&&v.length===0)&&!(f==='fileIds'&&old&&v.every(x=>old.fileIds.includes(x)))))fail('FORBIDDEN','請透過附件管理上傳檔案')}
-   before.push({kind:k,id:i,record:old?clone(old):null});let record;if(remove)record={...old,deleted:true,rev:old.rev+1,seq};else{const merged={...old,...patch,id:i};record={...validate(next,k,merged,actor,old,internal),id:i,deleted:false,rev:(old?.rev||0)+1,seq,...(k==='plans'?{editor:actor}:{})}}next.records[k][i]=record;after.push({kind:k,id:i,rev:record.rev});
+   before.push({kind:k,id:i,record:old?clone(old):null});let record;if(remove)record={...old,deleted:true,rev:old.rev+1,seq};else{const merged={...old,...patch,id:i};record={...validate(next,k,merged,actor,old,internal),id:i,deleted:false,rev:(old?.rev||0)+1,seq,...(k==='plans'?{editor:actor}:{})}}if(next.records[k]===m.records[k])next.records[k]={...m.records[k]};
+   next.records[k][i]=record;after.push({kind:k,id:i,rev:record.rev});
   }
   const first=op.edits[0],r=get(next,first.kind,first.id);next.seq=seq;next.receipts[op.opId]=actor;next.history.push({seq,opId:op.opId,actor,time:now,kind:first.kind,title:r.title||r.name||r.day||'資料',action:first.remove?'刪除':first.baseRev===0?'新增':'修改',before,after,undoOf:op.undoOf||''});return next;
  }
  function undo(m,seq,opId,actor,now){const e=m.history.find(x=>x.seq===seq);if(!e||e.actor!==actor||e.undoOf||m.history.some(x=>x.undoOf===String(seq)))fail('FORBIDDEN','此操作無法撤銷');if(e.after.some(x=>get(m,x.kind,x.id)?.rev!==x.rev))fail('CONFLICT','此資料已有更新，無法安全撤銷');if(e.after.some(x=>x.kind==='files'))fail('VALIDATION','檔案上傳請在附件管理移除');return apply(m,{opId,undoOf:String(seq),edits:e.before.map((b,i)=>({kind:b.kind,id:b.id,baseRev:e.after[i].rev,...(!b.record||b.record.deleted?{remove:true}:{patch:fields(b.kind,b.record)})}))},actor,now,true)}
  function delta(m,since=0){const records={};for(const k of kinds)records[k]=Object.fromEntries(Object.entries(m.records[k]).filter(([i,r])=>since===-1||r.seq>since));return {seq:m.seq,records,events:m.history.filter(e=>e.seq>since).slice(-200).map(({before,after,...e})=>e),...(since===-1?{full:true}:{})}}
- function merge(m,d){const n=d.full||!m?fresh():clone(m);for(const k of kinds)Object.assign(n.records[k],d.records[k]||{});n.seq=d.seq;const ev=new Map(n.history.map(e=>[e.seq,e]));for(const e of d.events||[])ev.set(e.seq,e);n.history=[...ev.values()].sort((a,b)=>a.seq-b.seq).slice(-200);return n}
+ function merge(m,d){
+  const n=d.full||!m?fresh():{...m,records:{...m.records}};
+  for(const k of kinds){
+   const patch=d.records?.[k];
+   if(patch&&Object.keys(patch).length)n.records[k]={...n.records[k],...patch};
+  }
+  n.seq=d.seq;
+  if(d.events?.length){
+   const events=new Map(n.history.map(e=>[e.seq,e]));
+   for(const event of d.events)events.set(event.seq,event);
+   n.history=[...events.values()].sort((a,b)=>a.seq-b.seq).slice(-200);
+  }
+  return n;
+ }
  return {kinds,members,packingCategoryLimit,packingCategories,packingCategory,clone,fresh,seed,active,get,fields,validate,apply,undo,delta,merge,expenseCents,shares,totals,safeId,fail};
 })();

@@ -13,6 +13,7 @@ record = dict(name='測試', rev=1, seq=1, region='溫哥華', category='測試'
 records = {k:{k:dict(record,id=k)} for k in ('exp','food','hotel')}
 records['hotel']['hotel'].update(nights='',checkIn='',checkOut='',checkInTime='',checkOutTime='',ticketIds=[])
 records['tickets']={'t':dict(id='t',rev=1,seq=1,title='測試票',uploader='m1',origin='drive',fileId='',category='其他',date='',note='',bookingCode='',createdAt='')}
+records['todo']={'a':dict(id='a',deleted=False,rev=1,seq=1,title='A',section='tasks',priority='中',owner='m1',due='',budget='',note='',linkUrl='',done=False)}
 events = [dict(seq=i, actor=actor, opId=op, kind='exp', action='修改', title=title, time=1)
           for i,actor,op,title in [(1,'sheet','sheet-1','試算表異動'),(2,'m1','drive-import-a','自動導入'),(3,'m2','op-x','旅伴異動')]]
 data = dict(full=True, seq=3, meta=meta, records=records, events=events, itinerary={'rows':[]})
@@ -68,9 +69,11 @@ with sync_playwright() as pw:
     assert 'original' not in sent[0]
     for k in ['food','hotel']:
         run("k=>switchTab(k)",k)
+        run("window.kept=document.querySelector('.trip-list-card')")
         page.click('[data-card-menu="'+k+'"]')
         page.click('[data-record-action="vote-yes"]')
         page.wait_for_function("k=>V7.data().records.votes[k+'-m1']?.choice==='yes'&&!V7.busy",arg=k)
+        assert run("kept===document.querySelector('.trip-list-card') && !!kept.querySelector('.trip-reaction-stack')")
         run("k=>editTrip(k,k)",k)
         page.fill('#vf-cad','100')
         assert page.input_value('#vf-twd')=='2297'
@@ -78,6 +81,10 @@ with sync_playwright() as pw:
         page.fill('#vf-twd','2222')
         assert page.input_value('#vf-twd')=='2222'
         run('closeEditor()')
+    run("switchTab('todo'); window.kept=document.querySelector('.todo-card')")
+    page.click('.todo-check')
+    page.wait_for_function("document.querySelector('.todo-check').getAttribute('aria-pressed')==='true'")
+    assert run("kept===document.querySelector('.todo-card') && kept.classList.contains('done')")
     assert not errors,errors
     print('Mobile quote, payload, close guard, history, source, food and hotel votes passed')
     # A text edit may be retried over an unrelated change, never over another note.
@@ -120,4 +127,37 @@ with sync_playwright() as pw:
             assert page.evaluate("V7.data().records.exp.exp.address")=='新版地址'
         page.close()
     print('Independent and overlapping edits passed')
+    page=browser.new_page(service_workers='block')
+    page.route('**/*',route)
+    page.set_default_timeout(4000)
+    page.add_init_script('''
+        const originalTimer=window.setTimeout,actualNow=Date.now;
+        window.offset=0;
+        Date.now=()=>actualNow()+window.offset;
+        window.setTimeout=(fn,delay,...args)=>{
+          if(fn.name==='autoSyncTick')window.intervalMs=delay;
+          return originalTimer(fn,delay,...args)
+        };
+    ''')
+    page.goto('https://app.test/')
+    page.locator('.v7-person').first.click()
+    page.wait_for_function("V7.isMember()&&!V7.syncing&&!V7.busy")
+    run=page.evaluate
+    def interval(seconds):
+        delay=run('window.intervalMs')
+        assert seconds*1000-2000<delay<=seconds*1000,delay
+    run("switchTab('exp');window.kept=document.querySelector('.trip-list-card');V7.sync(true)")
+    interval(120)
+    assert run("!!kept&&kept===document.querySelector('.trip-list-card')")
+    data['seq']=4
+    events.append(dict(events[-1],seq=4,time=run('Date.now()'),opId='op-y'))
+    run("V7.sync(true)")
+    interval(30)
+    for seconds in (900,30):
+        page.once('dialog',lambda dialog:dialog.accept())
+        run("V7.toggleLowData()")
+        interval(seconds)
+    run("window.offset+=310000; V7.sync(true)")
+    interval(300)
+    print('Partial rendering and adaptive sync passed')
     browser.close()

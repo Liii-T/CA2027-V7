@@ -124,10 +124,119 @@ function refreshTravelTime(){renderClocks();refreshCurrentPlan()}
 setInterval(refreshTravelTime,30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshTravelTime()});window.addEventListener('pageshow',refreshTravelTime);
 function selectCalendarDay(dayKey){selectedDayKey=dayKey;renderItinerary();renderClocks()}
-function v7ClearViews(){if(planDrag)finishPlanDrag(null,true);closeEditor();for(const k of Object.keys(cache))delete cache[k];plannerMap={};document.querySelectorAll('.modal-backdrop,.sheet-backdrop').forEach(el=>el.classList.remove('open'));for(const id of ['app','top-panel','filters','global-user-name','global-user-avatar','v7-settings-body','v7-detail-body','toast','v7-status','v7-public-content'])$v(id)?.replaceChildren();$v('toast')?.classList.remove('show');document.body.style.overflow=''}
+function v7ClearViews(){lastView=null;if(planDrag)finishPlanDrag(null,true);closeEditor();for(const k of Object.keys(cache))delete cache[k];plannerMap={};document.querySelectorAll('.modal-backdrop,.sheet-backdrop').forEach(el=>el.classList.remove('open'));for(const id of ['app','top-panel','filters','global-user-name','global-user-avatar','v7-settings-body','v7-detail-body','toast','v7-status','v7-public-content'])$v(id)?.replaceChildren();$v('toast')?.classList.remove('show');document.body.style.overflow=''}
 function v7Activate(meta,member,keepTab=false){v7ClearViews();MEMBERS=meta.members.map(x=>x.label);MEMBER_AVATARS=Object.fromEntries(meta.members.map(x=>[x.label,x.settingsAvatar||x.avatar||'']));DAY_REGION_MAP=meta.days||{};tripStart=meta.startDate;currentUser=member.label;hasPickedIdentity=true;if(!keepTab){currentTab='itinerary';selectedDayKey=todayDay()||(localDate('Asia/Taipei')>fixedItineraryDate('Day13')?'Day13':'Day1')}document.querySelector('.brand-copy span').textContent='2/24 - 3/8';updatePageChrome();renderMemberPills();refreshModelViews()}
-function refreshModelViews(){if(!V7.isMember())return;const m=V7.data();plannerMap=Object.fromEntries(Object.keys(DAY_REGION_MAP).map(d=>[d,active('plans').filter(p=>p.day===d).sort((a,b)=>['早','午','晚'].indexOf(a.slot)-['早','午','晚'].indexOf(b.slot)||a.order-b.order||a.id.localeCompare(b.id)).map(p=>({...p,editor:mLabel(p.editor)==='—'?p.editor||'':mLabel(p.editor)}))]));cache.itinerary=parseItinerary(V7.itinerary());for(const k of ['exp','food','hotel'])cache[k]={items:active(k).map((r,i)=>({...r,rowIndex:i+1,regionShort:r.region,region:'📍 區域：'+r.region}))};cache.todo={items:active('todo').map((r,i)=>({...r,rowIndex:i+1,ownerId:r.owner,owner:r.owner?mLabel(r.owner):'',linkText:'開啟連結'}))};cache.wardrobe=active('wardrobe').map(r=>({...r,owner:mLabel(r.owner),borrowers:r.borrowers.map(mLabel)}));cache.tickets=active('tickets').map(r=>({...r,uploader:mLabel(r.uploader),offlineFile:!!r.fileId,fileSize:rec('files',r.fileId)?.size||0,fileRevision:rec('files',r.fileId)?.fileRevision||''}));const stats=M.totals(m);cache.expenses={memberStats:Object.fromEntries(M.members.map(id=>[mLabel(id),{spent:stats.s[id].spent/100,settle:stats.s[id].settle/100}])),items:active('expenses').map((r,i)=>({...r,rowIndex:i+1,cad:r.currency==='CAD'?r.amount:0,twd:M.expenseCents(r)/100,payer:mLabel(r.payer),split:Object.keys(r.shares).map(mLabel).join('、'),attachments:r.fileIds}))};renderCurrentTab();renderClocks()}
-function loadTab(){refreshModelViews()}
+// Track the last actually displayed projection, including changes deferred while editing.
+let lastView=null;
+function changedRows(before,after){
+ if(before===after)return [];
+ const ids=new Set([...Object.keys(before),...Object.keys(after)]);
+ return [...ids].filter(id=>{
+  const a=before[id],b=after[id];
+  if(a===b)return false;
+  if(!a||!b)return true;
+  // An acknowledged optimistic edit may change only the server cursor.
+  return Object.keys(a).length!==Object.keys(b).length||
+   Object.keys(a).some(k=>k!=='seq'&&a[k]!==b[k]&&JSON.stringify(a[k])!==JSON.stringify(b[k]));
+ });
+}
+function patchReactions(ids){
+ for(const card of document.querySelectorAll('#app .trip-list-card')){
+  if(!ids.has(card.dataset.recordId))continue;
+  const thumb=card.querySelector('.thumb-wrap');
+  thumb.querySelector('.trip-reaction-stack')?.remove();
+  thumb.insertAdjacentHTML('beforeend',tripCardReactions(card.dataset.recordId));
+ }
+}
+function patchChecks(before,after,ids){
+ if(todoFilter.onlyPending||!ids.every(id=>{
+  const a=before[id],b=after[id];
+  return a&&b&&!a.deleted&&!b.deleted&&Object.keys({...a,...b}).every(k=>
+   ['rev','seq','done'].includes(k)||a[k]===b[k]);
+ }))return false;
+ renderTodoSummary(cache.todo);
+ const groups=new Set();
+ for(const card of document.querySelectorAll('#app .todo-card')){
+  if(!ids.includes(card.dataset.recordId))continue;
+  const item=after[card.dataset.recordId],button=card.querySelector('.todo-check');
+  card.classList.toggle('done',item.done);
+  button.classList.toggle('checked',item.done);
+  button.setAttribute('aria-pressed',String(item.done));
+  button.textContent=item.done?'✓':'';
+  card.querySelector('.overdue')?.remove();
+  if(isOverdue(item))card.querySelector('.todo-title').insertAdjacentHTML('afterend','<span class="tag overdue">已逾期</span>');
+  groups.add(card.closest('.region-section'));
+ }
+ for(const group of groups){
+  const done=group.querySelectorAll('.todo-card.done').length;
+  group.querySelector('.region-count').textContent='已完成 '+done+' / '+group.querySelectorAll('.todo-card').length;
+ }
+ return true;
+}
+function refreshModelViews(force=false){
+ if(!V7.isMember())return;
+ const m=V7.data(),r=m.records,meta=V7.meta(),itinerary=V7.itinerary(),old=lastView;
+ const all=!old||old.meta!==meta;
+ const previous=old?.records||{};
+ const diff={};
+ for(const k of M.kinds)diff[k]=changedRows(previous[k]||{},r[k]);
+ const dirty=(...keys)=>all||keys.some(k=>diff[k].length);
+ const days=new Set(all?Object.keys(DAY_REGION_MAP):[]);
+ for(const id of diff.plans){
+  for(const p of [previous.plans?.[id],r.plans[id]])if(p)days.add(p.day);
+ }
+ if(all)plannerMap={};
+ if(days.size){
+  const byDay=new Map([...days].map(day=>[day,[]]));
+  for(const p of active('plans'))byDay.get(p.day)?.push({...p,editor:mLabel(p.editor)==='—'?p.editor||'':mLabel(p.editor)});
+  for(const [day,rows]of byDay)plannerMap[day]=rows.sort((a,b)=>
+   ['早','午','晚'].indexOf(a.slot)-['早','午','晚'].indexOf(b.slot)||a.order-b.order||a.id.localeCompare(b.id));
+ }
+ const scheduleChanged=all||itinerary!==old.itinerary;
+ if(scheduleChanged)cache.itinerary=parseItinerary(itinerary);
+ for(const k of ['exp','food','hotel'])if(dirty(k)){
+  cache[k]={items:active(k).map((row,i)=>({...row,rowIndex:i+1,regionShort:row.region,region:'📍 區域：'+row.region}))};
+ }
+ if(dirty('todo'))cache.todo={items:active('todo').map((row,i)=>({...row,rowIndex:i+1,ownerId:row.owner,owner:row.owner?mLabel(row.owner):'',linkText:'開啟連結'}))};
+ if(dirty('wardrobe'))cache.wardrobe=active('wardrobe').map(row=>({...row,owner:mLabel(row.owner),borrowers:row.borrowers.map(mLabel)}));
+ if(dirty('tickets','files'))cache.tickets=active('tickets').map(row=>({...row,uploader:mLabel(row.uploader),offlineFile:!!row.fileId,fileSize:r.files[row.fileId]?.size||0,fileRevision:r.files[row.fileId]?.fileRevision||''}));
+ if(dirty('expenses','transfers')){
+  const stats=M.totals(m);
+  cache.expenses={
+   memberStats:Object.fromEntries(M.members.map(id=>[mLabel(id),{spent:stats.s[id].spent/100,settle:stats.s[id].settle/100}])),
+   items:active('expenses').map((row,i)=>({...row,rowIndex:i+1,cad:row.currency==='CAD'?row.amount:0,twd:M.expenseCents(row)/100,payer:mLabel(row.payer),split:Object.keys(row.shares).map(mLabel).join('、'),attachments:row.fileIds}))
+  };
+ }
+ const saved=currentTab==='tickets'?cache.tickets.map(t=>Number(V7.hasTicket(t.id))).join(''):'';
+ const date=currentTab==='todo'?localDate('Asia/Taipei'):'';
+ let render=force||all||old.tab!==currentTab;
+ if(!render)switch(currentTab){
+  case 'itinerary':
+   render=scheduleChanged||days.has(selectedDayKey)||dirty('tickets','exp','food','hotel','focus');
+   if(!render&&days.size)for(const cell of document.querySelectorAll('.cal-cell.trip-day')){
+    const key=cell.querySelector('.cal-day-num').textContent;
+    if(!days.has(key))continue;
+    const count=plannerMap[key]?.length||0,el=cell.querySelector('.cal-count');
+    el.textContent=count+' 項';el.setAttribute('aria-label',count+' 項行程');
+   }
+   break;
+  case 'tickets':render=dirty('tickets','plans','files')||saved!==old.saved;break;
+  case 'todo':render=date!==old.date||dirty('todo')&&!patchChecks(previous.todo,r.todo,diff.todo);break;
+  case 'expenses':render=dirty('expenses','transfers','files');break;
+  case 'wardrobe':render=dirty('wardrobe','files');break;
+  case 'packing':render=dirty('packing','wardrobe');break;
+  default:
+   render=dirty(currentTab,'plans');
+   if(!render&&diff.votes.length)patchReactions(new Set(diff.votes.flatMap(id=>[previous.votes[id]?.target,r.votes[id]?.target])));
+ }
+ if(render){
+  const y=window.scrollY;
+  renderCurrentTab();renderClocks();
+  if(!force&&old?.tab===currentTab&&window.scrollY!==y)window.scrollTo({top:y,behavior:'instant'});
+ }
+ lastView={records:r,meta,itinerary,tab:currentTab,saved,date};
+}
+function loadTab(){refreshModelViews(true)}
 function navigateTo(address){if(!String(address||'').trim()){showToast('尚未設定地址');return}window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address),'_blank','noopener,noreferrer')}
 function scheduledDays(id){return [...new Set(active('plans').filter(x=>x.sourceId===id).map(x=>x.day))].sort((a,b)=>Number(a.slice(3))-Number(b.slice(3))).map(d=>d+' '+DAY_REGION_MAP[d]?.dateShort).join(' · ')}
 function ticketDays(id){return [...new Set(active('plans').filter(x=>x.ticketIds.includes(id)).map(x=>x.day))].join('、')}

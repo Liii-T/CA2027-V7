@@ -1,5 +1,5 @@
 /* Only static shell assets; never cache authenticated HTTP responses. */
-const RELEASE='20261212-cad-sync-16';
+const RELEASE='20261212-smart-sync-17';
 const CACHE_PREFIX='ca2027-v76-shell-';
 const CACHE=CACHE_PREFIX+RELEASE;
 const FILES=['./','./index.html','./config.js','./api.js','./session-owner.js','./transport.js','./model.js','./travel.js','./app.js','./v7.js','./release.js','./design-system.css','./v7.css','./ui.css','./interactions.js','./manifest.json','./assets/apple-touch-icon.png','./assets/icon-192.png','./assets/icon-512.png'];
@@ -22,14 +22,26 @@ self.addEventListener('install',e=>e.waitUntil((async()=>{
  // navigate/reload a page here: the page owns when it is safe to update its UI.
  await self.skipWaiting();
 })()));
-self.addEventListener('activate',e=>e.waitUntil((async()=>{
- const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
- // Another open tab may still run the previous bundle. Keep its versioned
- // assets until an activation with no app windows can safely remove them.
- if(!windows.some(client=>inScope(client.url))){
-  const keys=await caches.keys();
-  await Promise.all(keys.filter(key=>key.startsWith(CACHE_PREFIX)&&key!==CACHE).map(key=>caches.delete(key)));
+// Existing pages identify their running bundle on load, controller change and focus.
+// An unreported tab (including a legacy client) postpones cleanup until a later check.
+const clientVersions=new Map();
+async function pruneShells(){
+ const windows=(await self.clients.matchAll({type:'window',includeUncontrolled:true})).filter(c=>inScope(c.url));
+ const ids=new Set(windows.map(c=>c.id));
+ for(const id of clientVersions.keys())if(!ids.has(id))clientVersions.delete(id);
+ if(windows.some(c=>!clientVersions.has(c.id)))return;
+ const keys=await caches.keys(),index=keys.indexOf(CACHE);
+ if(index<0)return;
+ const keep=new Set([CACHE,...windows.map(c=>CACHE_PREFIX+clientVersions.get(c.id))]);
+ // Never touch another scope or a newer worker's in-progress installation.
+ for(const key of keys.slice(0,index)){
+  if(!key.startsWith(CACHE_PREFIX)||keep.has(key))continue;
+  const cache=await caches.open(key);
+  if(await cache.match(new URL('./index.html',SCOPE).href))await caches.delete(key);
  }
+}
+self.addEventListener('activate',e=>e.waitUntil((async()=>{
+ await pruneShells().catch(()=>{});
  await self.clients.claim();
  for(const client of await self.clients.matchAll({type:'window'})){
   if(inScope(client.url))client.postMessage({type:'APP_RELEASE',release:RELEASE});
@@ -37,6 +49,10 @@ self.addEventListener('activate',e=>e.waitUntil((async()=>{
 })()));
 self.addEventListener('message',e=>{
  if(e.data?.type!=='GET_RELEASE')return;
+ if(e.source?.id&&e.source.url&&inScope(e.source.url)&&/^[a-zA-Z0-9_-]{1,100}$/.test(e.data.clientRelease||'')){
+  clientVersions.set(e.source.id,e.data.clientRelease);
+  e.waitUntil(pruneShells().catch(()=>{}));
+ }
  const target=e.ports?.[0]||e.source;
  target?.postMessage({type:'APP_RELEASE',release:RELEASE});
 });

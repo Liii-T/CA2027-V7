@@ -1,11 +1,11 @@
 /* App-shell updates are downloaded early; only an explicit user action reloads. */
 (()=>{
- const RELEASE='20261212-cad-sync-16',CHECK_INTERVAL=60000;
+ const RELEASE='20261212-smart-sync-17',CHECK_INTERVAL=60000;
  window.CAUpdates=Object.freeze({release:RELEASE});
  if(window.CA_CONFIG?.mode==='demo'||!window.isSecureContext||!('serviceWorker'in navigator))return;
  const service=navigator.serviceWorker,watched=new WeakSet();
  let registration=null,registering=false,checking=null,lastCheck=0,available='',dismissed='',banner=null,attempt=0,preparing=null,prepared=false;
- function ask(worker=service.controller){try{worker?.postMessage({type:'GET_RELEASE'})}catch(_){}}
+ function ask(worker=service.controller){try{worker?.postMessage({type:'GET_RELEASE',clientRelease:RELEASE})}catch(_){}}
  function known(worker){return !!worker&&(worker===service.controller||worker===registration?.active||worker===registration?.waiting||worker===registration?.installing)}
  function newer(release){
   const candidate=/^(\d{8})-.+-(\d+)$/.exec(release),current=/^(\d{8})-.+-(\d+)$/.exec(RELEASE);

@@ -472,9 +472,7 @@
     }
 
     function setTodoFilter(key, val) { todoFilter[key] = val; renderTodo(); }
-    function renderTodo() {
-      const data = cache.todo;
-      if (!data) return;
+    function renderTodoSummary(data) {
       const total = data.items.length, doneCnt = data.items.filter(i => i.done).length;
       const pct = total ? Math.round((doneCnt / total) * 100) : 0;
       const daysLeft = Math.max(0, Math.ceil((new Date(tripStart+'T00:00:00') - new Date()) / 86400000));
@@ -487,6 +485,12 @@
           <div class="metric"><div class="metric-label">整體完成率</div><div class="metric-value">${pct}%</div><div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div></div>
         </section>`;
 
+    }
+
+    function renderTodo() {
+      const data=cache.todo;
+      if(!data)return;
+      renderTodoSummary(data);
       const sections = [];
       data.items.forEach(i => { if (!sections.includes(i.section)) sections.push(i.section); });
       let fHtml = '<div class="filter-row"><button class="chip ' + (todoFilter.section === 'ALL' ? 'active' : '') + '" onclick="setTodoFilter(\'section\',\'ALL\')">全部分類</button>';
@@ -733,7 +737,6 @@
         html += '</div></div>';
       }
       document.getElementById('app').innerHTML = html;
-      // Local votes and their later sync acknowledgement both repaint this list.
       // Keep the keyboard on the same menu trigger when it still exists.
       if (focusedMenu) [...document.querySelectorAll('#app [data-card-menu]')].find(button => button.dataset.recordId === focusedMenu)?.focus({preventScroll:true});
     }
