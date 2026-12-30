@@ -291,7 +291,10 @@ function loadTab(){refreshModelViews(true)}
 function navigateTo(address){if(!String(address||'').trim()){showToast('尚未設定地址');return}window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address),'_blank','noopener,noreferrer')}
 function scheduledDays(id){return [...new Set(active('plans').filter(x=>x.sourceId===id&&x.state!=='cancelled').map(x=>x.day))].sort((a,b)=>Number(a.slice(3))-Number(b.slice(3))).map(d=>d+' '+DAY_REGION_MAP[d]?.dateShort).join(' · ')}
 function ticketDays(id){
- const plans=active('plans').filter(x=>x.ticketIds.includes(id)).map(x=>x.day+' · '+x.title);
+ const plans=active('plans').filter(x=>x.ticketIds.includes(id)).map(x=>{
+  const date=DAY_REGION_MAP[x.day]?.dateShort;
+  return x.day+(date?' '+date:'')+' · '+x.title;
+ });
  const hotels=active('hotel').filter(x=>x.ticketIds.includes(id)).map(x=>'住宿 · '+x.name);
  return [...new Set([...plans,...hotels])].join('、');
 }

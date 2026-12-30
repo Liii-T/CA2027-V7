@@ -319,6 +319,10 @@
       try {await V7.toggleTicket(id)}
       finally {button.disabled=false;button.removeAttribute('aria-busy')}
     }
+    function linkedStatus(label, detail) {
+      return `<span class="link-status"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="#218547"/><path d="m4.2 8.1 2.5 2.5 5.1-5.2" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${esc(label)} ${esc(detail)}</span></span>`;
+    }
+
     function renderTickets() {
       const items = cache.tickets || [];
       document.getElementById('top-panel').innerHTML = `
@@ -348,6 +352,7 @@
       document.getElementById('app').innerHTML = `<div class="ticket-grid">${list.map(t => {
         const catSt = getCatStyle(t.category);
         const saved=V7.hasTicket(t.id);
+        const binding=ticketDays(t.id);
         const pending=V7.pendingAttachment('tickets',t.id);
         const status=!t.offlineFile?'尚無附件':saved?'已離線保存，點擊可移除本機副本':'離線保存';
         const mark=!t.offlineFile?'M12 8h.01M12 12v4M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0':saved?'M5 12l4 4L19 6':'M7 17a5 5 0 0 1 .3-10A6.5 6.5 0 0 1 20 9a4.5 4.5 0 0 1-3 8M12 11v10m-3-3 3 3 3-3';
@@ -376,7 +381,7 @@
             </button></div>` : ''}
             ${t.note ? `<div class="meta-list"><div class="meta-item"><span class="meta-icon">📝</span><span style="white-space:pre-line;">${esc(t.note)}</span></div></div>` : ''}
             <div class="ticket-hints">
-              <span>${esc(ticketDays(t.id)||'尚未綁定行程或住宿')}</span>
+              ${binding?linkedStatus('已綁定',binding):'<span>尚未綁定行程或住宿</span>'}
             </div>
             ${pending?attachmentStatus('tickets',t.id):''}
             ${t.offlineFile?`<div class="ticket-actions">
@@ -916,7 +921,7 @@
               <div class="trip-list-main">
                 ${hasImg ? `<button type="button" class="thumb-wrap trip-photo-trigger" aria-label="查看${esc(item.name)}的照片" onclick="openTripPhotos('${currentTab}','${escAttr(item.id)}',0,this)"><img class="thumb" src="${esc(item.images[0])}" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none';this.parentElement.classList.add('thumb-missing')">${item.images.length > 1 ? `<span class="thumb-badge">${item.images.length} 張</span>` : ''}${tripCardReactions(item.id)}</button>` : `<div class="thumb-wrap thumb-missing"><span>${currentTab==='food'?'🍽️':currentTab==='hotel'?'🏠':'✧'}</span>${tripCardReactions(item.id)}</div>`}
                 <div class="card-content trip-detail-trigger" role="button" tabindex="0" aria-label="查看${esc(item.name)}的詳細資訊" onclick="openTripLightbox(${item.idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openTripLightbox(${item.idx})}">
-                  ${scheduled?`<div class="scheduled-label"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="#218547"/><path d="m4.2 8.1 2.5 2.5 5.1-5.2" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>已排 ${esc(scheduled)}</div>`:''}
+                  ${scheduled?`<div class="scheduled-label">${linkedStatus('已排',scheduled)}</div>`:''}
                   <div class="tags">${item.category ? `<span class="tag" style="background:${catSt.bg};color:${catSt.text};">${esc(item.category)}</span>` : ''}${item.nights ? `<span class="tag tag-night">${esc(item.nights)} 晚</span>` : ''}</div>
                   <h3 class="card-title">${esc(item.name)}</h3>
                   <div class="trip-preview-meta">${esc(item.time || item.address || item.feature || '')}</div>
