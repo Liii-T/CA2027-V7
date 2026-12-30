@@ -344,21 +344,22 @@ body .topbar .subnav .tab-btn {min-height:40px}
 body .v7-sync-cluster .sync-btn, body .modal-card .form-close,body .v7-sync-cluster .v7-status-button {
  min-height:44px;min-width:44px;height:44px;justify-content:center;
 }
-/* One compact control with separate status details and manual sync targets. */
+/* Keep both touch targets at 44px without a second pill beside the avatar. */
 body .v7-sync-cluster {
- gap:0; align-items:center; border-radius:23px; background:var(--surface);
- box-shadow:inset 0 0 0 1px var(--line);
+ gap:0; align-items:center;
 }
-body .v7-sync-cluster .sync-btn { width:44px; background:transparent; border:0; }
+body .v7-sync-cluster .sync-btn { width:44px; background:transparent; border:0; color:var(--text-sub); }
+body .v7-sync-cluster .sync-btn .ui-icon { width:15px; height:15px; }
+body .v7-sync-cluster .sync-btn.syncing { color:var(--primary); }
 body .v7-sync-cluster .v7-status-button {
  flex-direction:column; align-items:center; gap:1px; height:auto;
- min-width:52px; padding:5px 0 5px 10px; line-height:1.22;
- color:var(--text-sub); border-radius:22px 0 0 22px;
+ min-width:44px; padding:4px 0; line-height:1.2;
+ color:var(--text-muted); border-radius:10px;
 }
 body .v7-sync-cluster .v7-status-button::before { content:none; }
-body .v7-sync-cluster .v7-status-button b { color:inherit; font-size:11.5px; font-weight:600; }
+body .v7-sync-cluster .v7-status-button b { color:inherit; font-size:10.5px; font-weight:550; }
 body .v7-sync-cluster .v7-status-button small {
- color:var(--text-muted); font-size:11px; font-weight:500; font-variant-numeric:tabular-nums;
+ color:var(--text-muted); font-size:10px; font-weight:450; font-variant-numeric:tabular-nums;
 }
 body .v7-sync-cluster [data-status=busy] { color:var(--primary); }
 body .v7-sync-cluster :is([data-status=offline],[data-status=retry],[data-status=pending]) { color:var(--amber); }
@@ -428,6 +429,10 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
 .day-board .plan-card-menu .record-menu-button { width:44px; height:44px; }
 .day-board .plan-card-tools { width:44px; flex-basis:44px; }
 .day-board .plan-card-heading > .it-card-content { min-height:44px; }
+.main[data-view=itinerary] #app {
+  min-height:var(--day-scroll-floor,0);
+  overflow-anchor:none;
+}
 /* Keep the slot itself as the drop target, including the heading and empty space. */
 .day-board .slot-block {
   padding:0 8px 8px; margin:10px 0 0; border:0; border-radius:16px;
@@ -585,7 +590,7 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
 .main[data-view=todo] .todo-card.done .todo-title { color: #71717a; }
 .in-my-packing { display: inline-block; margin-top: 6px; color: #22744b; font-weight: 600; font-size: 12px; }
 .packing-toolbar { display: flex; gap: 6px; align-items: center; }
-.packing-toolbar #packing-add,.packing-toolbar #packing-pending { width: auto; min-height: 44px; padding-inline: 12px; margin: 0; white-space: nowrap; }
+.packing-toolbar #packing-pending { width: auto; min-height: 44px; padding-inline: 12px; margin: 0; white-space: nowrap; }
 .packing-group { margin-bottom: 8px; }
 .packing-group summary,.quick-details > summary { min-height: 44px; display: flex; gap: 8px; align-items: center; cursor: pointer; font-size: 14px; font-weight: 600; list-style: none; }
 .packing-group summary::-webkit-details-marker,.quick-details > summary::-webkit-details-marker { display: none; }
@@ -648,7 +653,6 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
 .settlement .quick-fold { margin-top: 16px; }
 .settlement .quick-fold summary { justify-content: space-between; }
 @media(max-width: 440px) {
-  #packing-add > span { display: none; }
 }
 @media(max-width: 389px) {
   .expense-summary:not(.has-long-amount) { grid-template-columns: minmax(0,1fr) minmax(0,1.3fr); }
@@ -722,10 +726,13 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
 #v7-editor-form .review-options ~ :is(.v7-check, .clear-review) { min-height: 44px; }
 
 /* Planning costs reflect the provisional selection. Scheduling is independent. */
-.planning-heading, .planning-summary { margin-bottom: 10px; }
+.planning-summary { margin-bottom: 10px; }
 .planning-summary th { padding-block: 7px 1px; }
 .planning-summary td { padding-block: 2px 7px; font-size: 18px; }
-#top-panel .unpriced-items { padding: 0; margin: -2px 0 8px; font-size: 12px; background: none; }
+.planning-summary .amount-asterisk { margin-inline-start:2px; font-weight:750; color:var(--ink); }
+#page-add:empty, body:not([data-access=member]) #page-add, body[data-readonly=true] #page-add { display:none; }
+.main > #page-add { grid-column:1 / -1; min-width:0; margin:0 0 14px; }
+.main > #page-add .upload-cta { width:100%; min-height:44px; margin:0; white-space:normal; line-height:1.4; }
 .trip-list-card.is-unchecked { opacity: 1; background: var(--surface,#fff); }
 .trip-list-card.is-unchecked > .swipe-content { background: var(--surface,#fff); }
 .trip-list-card.is-unchecked .thumb { filter: none; }
@@ -749,65 +756,29 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
   .trip-list-main { gap: 8px; }
 }
 
-/* Planning filters and layout share one toolbar. The summary spans its own row
-   so long region names and the clear action don't squeeze the view buttons. */
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) {
-  --toolbar-bg: var(--plan-toolbar, #e6e6ec);
-  --toolbar-line: var(--plan-toolbar-line, #d8d8e1);
-  column-gap: 0;
+/* Keep the planning controls separate from the layout switch, like ticket chips. */
+.review-tools.trip-filters { gap: 7px; }
+.review-tools.trip-filters :is(.quick-select,.quick-toggle,.open-filters) {
+  border: 1px solid #e4e4e9; border-radius: 999px; padding: 7px 13px;
+  font-size: 12px; font-weight: 600; color: var(--text-sub); background: var(--surface);
 }
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) > #filters:not(:empty) { display: contents; }
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) :is(.review-tools,#review-layout) {
-  grid-row: 2;
-  align-self: stretch;
-  padding: 4px;
-  margin: 2px 0 14px;
-  background: var(--toolbar-bg);
-  border: 1px solid var(--toolbar-line);
+.review-tools.trip-filters :is(.quick-select,.is-filtered,[aria-pressed=true]) {
+  color: white; background: var(--ink); border-color: var(--ink);
 }
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #filters .review-tools {
-  grid-column: 1;
-  gap: 4px;
-  border-radius: 16px 0 0 16px;
-  border-right: 0;
-  padding-right: 0;
+.trip-filters .quick-select span { white-space: normal; overflow-wrap: anywhere; }
+.trip-filters .open-filters span { display: inline; }
+.trip-filters svg { flex: none; }
+.trip-filters + .review-scope { justify-content: space-between; padding-inline-start: 6px; }
+@media (max-width: 399px) {
+  .review-tools.trip-filters :is(.quick-select,.quick-toggle,.open-filters) { padding-inline: 10px; }
 }
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #review-layout {
-  border-radius: 0 16px 16px 0;
-  border-left: 0;
-  gap: 0;
+@media (max-width: 374px) {
+  .review-tools.trip-filters { gap: 6px; }
+  .review-tools.trip-filters :is(.quick-select,.quick-toggle,.open-filters) { padding-inline: 8px; gap: 2px; }
 }
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #review-layout::before {
-  content: ''; height: 24px; width: 1px; background: var(--text-sub); opacity: .22; margin-right: 6px;
-}
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) .review-tools :is(.quick-select,.quick-toggle,.open-filters) {
-  border: 0; border-radius: 11px; color: var(--ink); background: transparent; padding-inline: 10px;
-  font-size: 13px; font-weight: 600;
-}
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #review-layout button {
-  color: var(--text-sub); box-shadow: none; border-radius: 11px;
-}
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #review-layout svg {
-  width: 18px; height: 18px; opacity: 1;
-}
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) :is(.review-tools .quick-select, #review-layout [aria-pressed=true]) {
-  background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px #18181b18;
-}
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #filters .review-tools :is(.is-filtered,[aria-pressed=true]) {
-  color: white; background: var(--primary);
-}
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #filters:has(.review-scope) .open-filters { color: var(--primary); }
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) .quick-select span { white-space: normal; overflow-wrap: anywhere; }
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) .review-scope {
-  grid-column: 1 / -1; justify-content: space-between; padding-left: 6px; margin: -12px 0 6px;
-}
-@media (max-width: 389px) {
-  .main:is([data-view=exp],[data-view=food],[data-view=hotel]) .review-tools :is(.quick-select,.quick-toggle,.open-filters) {
-    font-size: 12px; padding-inline: 7px;
-  }
-}
-@media (min-width: 330px) {
-  .main:is([data-view=exp],[data-view=food],[data-view=hotel]) .open-filters span { display: inline; }
+@media (max-width: 350px) {
+  .review-tools.trip-filters :is(.quick-select,.quick-toggle,.open-filters) { padding-inline: 7px; }
+  .trip-filters .quick-toggle svg { display: none; }
 }
 #app .trip-list-card .card-title { font-size: 16px; line-height: 1.38; font-weight: 700; color: var(--ink); }
 #app .trip-list-card { border-color: #e4e4ea; box-shadow: 0 2px 4px #18181b08; }

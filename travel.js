@@ -172,7 +172,7 @@ function refreshCurrentPlan(now=new Date()){if(!V7.isMember()||currentTab!=='iti
 function refreshTravelTime(){renderClocks();refreshCurrentPlan()}
 setInterval(refreshTravelTime,30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshTravelTime()});window.addEventListener('pageshow',refreshTravelTime);
-function v7ClearViews(){resetTabState();if(typeof resetPackingView==='function')resetPackingView();lastView=null;if(planDrag)finishPlanDrag(null,true);closeEditor();for(const k of Object.keys(cache))delete cache[k];plannerMap={};document.querySelectorAll('.modal-backdrop,.sheet-backdrop').forEach(el=>el.classList.remove('open'));for(const id of ['app','top-panel','filters','global-user-name','global-user-avatar','v7-settings-body','v7-detail-body','toast','v7-status','v7-public-content'])$v(id)?.replaceChildren();$v('toast')?.classList.remove('show');document.body.style.overflow=''}
+function v7ClearViews(){resetTabState();if(typeof resetPackingView==='function')resetPackingView();lastView=null;if(planDrag)finishPlanDrag(null,true);closeEditor();for(const k of Object.keys(cache))delete cache[k];plannerMap={};document.querySelectorAll('.modal-backdrop,.sheet-backdrop').forEach(el=>el.classList.remove('open'));for(const id of ['app','top-panel','filters','page-add','global-user-name','global-user-avatar','v7-settings-body','v7-detail-body','toast','v7-status','v7-public-content'])$v(id)?.replaceChildren();$v('toast')?.classList.remove('show');document.body.style.overflow=''}
 function v7Activate(meta,member,keepTab=false){v7ClearViews();MEMBERS=meta.members.map(x=>x.label);MEMBER_AVATARS=Object.fromEntries(meta.members.map(x=>[x.label,x.settingsAvatar||x.avatar||'']));DAY_REGION_MAP=meta.days||{};tripStart=meta.startDate;currentUser=member.label;hasPickedIdentity=true;if(!keepTab){currentTab='itinerary';selectedDayKey=todayDay()||(localDate('Asia/Taipei')>fixedItineraryDate('Day13')?'Day13':'Day1')}document.querySelector('.brand-copy span').textContent='2/24 - 3/8';updatePageChrome();renderMemberPills();refreshModelViews()}
 // Track the last actually displayed projection, including changes deferred while editing.
 let lastView=null;
@@ -840,7 +840,7 @@ function renderPacking(){
  const items=active('packing').filter(item=>item.owner===V7.memberId());
  const done=items.filter(item=>item.packed).length;
  $v('top-panel').innerHTML=`<section class="packing-summary" aria-label="打包進度"><div><span>已打包</span><strong>${done} / ${items.length}</strong></div><progress value="${done}" max="${items.length||1}" aria-label="打包進度"></progress></section>`;
- if(!$v('packing-add'))$v('filters').innerHTML=`<div class="packing-toolbar"><button type="button" class="upload-cta" id="packing-add" onclick="addPacking()" aria-label="新增行李項目">＋ 新增<span>行李項目</span></button>
+ if(!$v('packing-pending'))$v('filters').innerHTML=`<div class="packing-toolbar">
   <button type="button" id="packing-pending" class="chip" onclick="onlyUnpacked=!onlyUnpacked;renderPacking()" aria-label="只看未打包">未打包</button></div>`;
  $v('packing-pending').classList.toggle('active',onlyUnpacked);
  $v('packing-pending').setAttribute('aria-pressed',String(onlyUnpacked));

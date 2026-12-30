@@ -146,11 +146,14 @@
         <select aria-label="${esc(quick.label)}">${quick.options.map(([v,t])=>`<option value="${esc(v)}" ${v===selected(quick)?'selected':''}>${esc(t)}</option>`).join('')}</select>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6 8 10 12 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
       </label>`:'';
-      const filterBtn=`<button type="button" class="open-filters" aria-label="篩選${count?'，已套用 '+count+' 項':''}" aria-haspopup="dialog">
+      const planning=state===tripFilter;
+      const moreFilters=planning&&activeGroups.some(group=>group!==quick);
+      const filterBtn=`<button type="button" class="open-filters${moreFilters?' is-filtered':''}" aria-label="篩選${count?'，已套用 '+count+' 項':''}" aria-haspopup="dialog">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg><span>篩選</span></button>`;
-      const buttons=toggles.map(([key,title])=>`<button type="button" class="quick-toggle" aria-pressed="${!!state[key]}" data-toggle="${key}">${esc(title)}</button>`).join('');
+      const tick=planning?'<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="m6.5 10 2.4 2.4 4.6-4.8"/></svg>':'';
+      const buttons=toggles.map(([key,title])=>`<button type="button" class="quick-toggle" aria-pressed="${!!state[key]}" data-toggle="${key}">${tick}${esc(title)}</button>`).join('');
       const summary=[...activeGroups.map(label),...activeToggles.map(([,title])=>title)].map(esc).join(' · ');
-      panel.innerHTML=`<div class="review-tools">${primarySelect}${buttons}${filterBtn}</div>`+
+      panel.innerHTML=`<div class="review-tools${planning?' trip-filters':''}">${primarySelect}${buttons}${filterBtn}</div>`+
         (count?`<div class="review-scope"><span>${summary}</span><button type="button" aria-label="清除全部篩選">清除</button></div>`:'');
       panel.querySelector('.quick-select select')?.addEventListener('change',e=>{state[primary]=e.target.value;render()});
       for(const button of panel.querySelectorAll('[data-toggle]'))button.onclick=()=>{
@@ -199,10 +202,42 @@
     reviewNarrow.addEventListener('change', updateReviewLayout);
     function groupFor(tab) { return ['exp','food','hotel'].includes(tab) ? 'plan' : ['todo','wardrobe','packing'].includes(tab) ? 'prep' : tab; }
     function openGroup(group) { switchTab(groupTabs[group] || group); }
+    // Keep the primary action separate from the filters and results: both
+    // can refresh in place while the add button retains keyboard focus.
+    function updatePageAdd(tab) {
+      const slot = document.getElementById('page-add');
+      slot.replaceChildren();
+      slot.classList.toggle('wardrobe-heading', tab === 'wardrobe');
+      let label, action;
+      if (['exp', 'food', 'hotel'].includes(tab)) {
+        label = '新增' + TAB_CONFIG[tab].label;
+        action = () => editTrip(tab);
+      } else if (tab === 'todo') {
+        label = '新增待辦';
+        action = () => editTodo();
+      } else if (tab === 'wardrobe') {
+        label = '上傳我的衣服';
+        action = () => openUploadModal();
+      } else if (tab === 'packing') {
+        label = '新增行李項目';
+        action = () => addPacking();
+      } else return;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'upload-cta';
+      button.textContent = '＋ ' + label;
+      if (tab === 'packing') {
+        button.id = 'packing-add';
+        button.setAttribute('aria-label', label);
+      }
+      button.addEventListener('click', action);
+      slot.appendChild(button);
+    }
     function updatePageChrome() {
       const group = groupFor(currentTab);
       if (group === 'plan' || group === 'prep') groupTabs[group] = currentTab;
       document.querySelector('.main').dataset.view = currentTab;
+      updatePageAdd(currentTab);
       updateReviewLayout();
       document.getElementById('subnav-plan').hidden = group !== 'plan';
       document.getElementById('subnav-todo').hidden = group !== 'prep';
@@ -432,19 +467,43 @@
       button.querySelector('span').textContent=calendarExpanded?'收合月曆':'展開月曆';
       centerCalendarDay();
     }
+    function releaseDayFloor() {
+      if (window.scrollY > 0 && currentTab === 'itinerary') return;
+      document.getElementById('app').style.removeProperty('--day-scroll-floor');
+      window.removeEventListener('scroll',releaseDayFloor);
+    }
     function selectCalendarDay(dayKey) {
       if (!cache.itinerary?.byKey[dayKey]) return;
       if (planDrag) finishPlanDrag(null,true);
       if (!guardPlanWrite()) return;
-      const keyboard=document.activeElement?.closest('.cal-cell,.today-btn');
+      const strip = document.getElementById('trip-dates');
+      const next = Array.from(strip?.querySelectorAll('.trip-day') || []).find(cell => cell.dataset.day === dayKey);
       selectedDayKey = dayKey;
-      renderItinerary();
-      const board=document.querySelector('.day-board');
-      if (keyboard) board.focus({preventScroll:true});
-      const bar=document.querySelector('.topbar').getBoundingClientRect().bottom;
-      // Keep the strip accessible when the changed day's content is already visible.
-      if (board.getBoundingClientRect().top < bar || (reviewNarrow.matches && (calendarExpanded || board.getBoundingClientRect().top > innerHeight*.52))) {
-        window.scrollBy({top:board.getBoundingClientRect().top-bar-8,behavior:'instant'});
+      if (!next) return renderItinerary();
+
+      // Keep the calendar DOM (including keyboard focus and horizontal scroll) in place.
+      const previous = strip.querySelector('.selected');
+      if (previous !== next) {
+        previous?.classList.remove('selected');
+        previous?.setAttribute('aria-pressed','false');
+        next.classList.add('selected');
+        next.setAttribute('aria-pressed','true');
+        // A shorter day can otherwise move the bottom of the page above the
+        // current viewport, forcing the browser to scroll up on its own.
+        if (window.scrollY > 0) {
+          const pane = document.getElementById('app');
+          const padding = parseFloat(getComputedStyle(pane.parentElement).paddingBottom);
+          const floor = document.documentElement.clientHeight - pane.getBoundingClientRect().top - padding;
+          pane.style.setProperty('--day-scroll-floor', Math.ceil(Math.max(0,floor)) + 'px');
+          window.addEventListener('scroll',releaseDayFloor,{passive:true});
+        }
+        renderClocks();
+        renderDayBoard(cache.itinerary);
+      }
+      if (reviewNarrow.matches && !calendarExpanded) {
+        const cell = next.getBoundingClientRect(), view = strip.getBoundingClientRect();
+        // The Today shortcut can target a date outside the visible strip.
+        if (cell.right <= view.left || cell.left >= view.right) centerCalendarDay();
       }
     }
 
@@ -492,7 +551,7 @@
         const isSel = selectedDayKey === cell.key;
 
         calGridHtml += `
-          <div class="cal-cell trip-day ${isSel ? 'selected' : ''}"
+          <div class="cal-cell trip-day ${isSel ? 'selected' : ''}" data-day="${escAttr(cell.key)}"
                style="background:${st.bg};--day-tone:${st.text};color:var(--day-tone);" aria-label="${cell.d} 週${'日一二三四五六'[index%7]} ${esc(info.display)}"
                role="button" tabindex="0" aria-pressed="${isSel}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectCalendarDay('${cell.key}')}" onclick="selectCalendarDay('${cell.key}')">
             <div class="cal-short-day" aria-hidden="true">
@@ -522,6 +581,10 @@
 
       renderClocks();
       centerCalendarDay();
+      renderDayBoard(data);
+    }
+
+    function renderDayBoard(data) {
       const dayObj = data.byKey[selectedDayKey];
       const dayRegion = DAY_REGION_MAP[selectedDayKey] || { main: 'flight', match: [], display: '' };
       const dayStyle = REGION_STYLES[dayRegion.main] || REGION_STYLES.flight;
@@ -592,7 +655,6 @@
       const daysLeft = Math.max(0, Math.ceil((new Date(tripStart+'T00:00:00') - new Date()) / 86400000));
 
       document.getElementById('top-panel').innerHTML = `
-        <div class="wardrobe-heading"><h2>待辦事項</h2><button type="button" class="upload-cta" onclick="editTodo()">＋ 新增待辦</button></div>
         <section class="packing-summary todo-progress" aria-label="待辦進度">
           <div><span>${daysLeft?'距離出發 <strong>'+daysLeft+'</strong> 天':'出發日已到'}</span><span>完成 <strong>${doneCnt} / ${total}</strong></span></div>
           <div><progress aria-label="待辦完成率" value="${doneCnt}" max="${total||1}"></progress><strong>${pct}%</strong></div>
@@ -790,16 +852,15 @@
       const unit = TAB_CONFIG[currentTab].unit || '項';
       const amountCell = value => `<small>NT$</small> <span>${money(value).replace(/,/g, ',<wbr>')}</span>`;
       document.getElementById('top-panel').innerHTML = `
-        <div class="wardrobe-heading planning-heading"><h2>${esc(TAB_CONFIG[currentTab].label)}</h2><button type="button" class="upload-cta" onclick="editTrip('${currentTab}')">＋ 新增${esc(TAB_CONFIG[currentTab].label)}</button></div>
         <table class="planning-summary" aria-label="${esc(TAB_CONFIG[currentTab].label)}規劃統計">
           <colgroup><col><col><col></colgroup>
-          <thead><tr><th scope="col">已預排</th><th scope="col">總金額</th><th scope="col">平均每人</th></tr></thead>
+          <thead><tr><th scope="col">已預排</th><th scope="col"${waiting?` aria-label="總金額，${waiting} 項未計入"`:''}>總金額${waiting?'<span class="amount-asterisk" aria-hidden="true">*</span>':''}</th><th scope="col">平均每人</th></tr></thead>
           <tbody><tr>
             <td>${selected.length} <small>${esc(unit)}</small></td>
             <td>${amountCell(totalTwd)}</td>
             <td>${amountCell(totalTwd / 4)}</td>
           </tr></tbody>
-        </table>${waiting?`<div class="v7-note unpriced-items">${waiting} 項待確認或換算，尚未計入金額</div>`:''}`;
+        </table>`;
 
       const regions=[...new Set(data.items.map(i=>i.regionShort).filter(Boolean))];
       const categories=[...new Set(data.items.map(i=>i.category).filter(Boolean))];
@@ -870,7 +931,7 @@
 
     function renderWardrobe() {
       const items = cache.wardrobe || [];
-      document.getElementById('top-panel').innerHTML = '<div class="wardrobe-heading"><h2>共享衣櫥</h2><button type="button" class="upload-cta" onclick="openUploadModal()">＋ 上傳我的衣服</button></div>';
+      document.getElementById('top-panel').replaceChildren();
       const cats=[...new Set(items.map(i=>i.category).filter(Boolean))];
       const owners=MEMBERS.map(m=>[m,m+' 帶的 ('+items.filter(i=>i.owner===m).length+')']);
       reviewTools(wFilter,renderWardrobe,[
