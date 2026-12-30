@@ -839,6 +839,23 @@
       return `<span class="trip-reaction-stack" role="img" aria-label="旅伴意願：${choices.map(([,emoji,label])=>label).join('、')}">${choices.map(([,emoji,label])=>`<span class="trip-reaction-bubble" aria-hidden="true" title="${label}">${emoji}</span>`).join('')}</span>`;
     }
 
+    // The heading and its amount share one disclosure button and one keyboard stop.
+    function showAmountNote(open) {
+      const note = document.getElementById('amount-note');
+      if (!note) return;
+      if (open === undefined) open = note.hidden;
+      note.hidden = !open;
+      document.getElementById('amount-trigger').setAttribute('aria-expanded',String(open));
+    }
+    function dismissAmountNote(event) {
+      if (!event.target.closest('.amount-help, #amount-note')) showAmountNote(false);
+    }
+    document.addEventListener('pointerdown',dismissAmountNote,true);
+    document.addEventListener('focusin',dismissAmountNote);
+    document.addEventListener('keydown',event => {
+      if (event.key === 'Escape') showAmountNote(false);
+    });
+
     function renderTripTab() {
       const data = cache[currentTab];
       if (!data) return;
@@ -850,17 +867,27 @@
       const waiting=selected.filter(i=>!i.twd&&tripMode(i)!=='free').length;
       const totalTwd = selected.reduce((s, i) => s + i.twd, 0);
       const unit = TAB_CONFIG[currentTab].unit || '項';
+      // Direct click handlers keep taps on the numeric table cell reliable on iOS.
+      const amountControl = waiting ? ' class="amount-help" onclick="showAmountNote()"' : '';
       const amountCell = value => `<small>NT$</small> <span>${money(value).replace(/,/g, ',<wbr>')}</span>`;
       document.getElementById('top-panel').innerHTML = `
+        <div class="planning-costs">
         <table class="planning-summary" aria-label="${esc(TAB_CONFIG[currentTab].label)}規劃統計">
           <colgroup><col><col><col></colgroup>
-          <thead><tr><th scope="col">已預排</th><th scope="col"${waiting?` aria-label="總金額，${waiting} 項未計入"`:''}>總金額${waiting?'<span class="amount-asterisk" aria-hidden="true">*</span>':''}</th><th scope="col">平均每人</th></tr></thead>
+          <thead><tr>
+            <th scope="col">已預排</th>
+            <th scope="col"${amountControl}>${waiting?
+              '<button type="button" id="amount-trigger" aria-expanded="false" aria-controls="amount-note" aria-describedby="amount-note">總金額<span class="amount-asterisk" aria-hidden="true">*</span></button>':'總金額'}</th>
+            <th scope="col">平均每人</th>
+          </tr></thead>
           <tbody><tr>
             <td>${selected.length} <small>${esc(unit)}</small></td>
-            <td>${amountCell(totalTwd)}</td>
+            <td${amountControl}>${amountCell(totalTwd)}</td>
             <td>${amountCell(totalTwd / 4)}</td>
           </tr></tbody>
-        </table>`;
+        </table>
+        ${waiting?`<div role="tooltip" id="amount-note" hidden>${waiting} 項價格待確認或換算，尚未計入總金額。</div>`:''}
+        </div>`;
 
       const regions=[...new Set(data.items.map(i=>i.regionShort).filter(Boolean))];
       const categories=[...new Set(data.items.map(i=>i.category).filter(Boolean))];

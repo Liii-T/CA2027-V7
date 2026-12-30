@@ -4,7 +4,6 @@ const V7=(()=>{
  const ACTIVE_SYNC=30000, LOW_DATA_SYNC=300000, RETRY_SYNC=1000, LIMIT=100*1024*1024;
  const color=['#f4e3d1','#e3edda','#dbe9f6','#f1dfe9'];
  let settingsView='home',settingsScroll=0;
- let settingsReturnSelector='#global-user-btn';
  function settingsInFront(){
   return $('v7-settings').classList.contains('open')&&!document.querySelector('#v7-editor.open,#v7-detail.open');
  }
@@ -496,7 +495,7 @@ const V7=(()=>{
   $('v7-settings').classList.remove('open');settingsView='home';settingsScroll=0;
   $('v7-settings-body').replaceChildren();$('v7-settings-title').textContent='設定與離線資料';$('v7-settings-back').hidden=true;
   if(!document.querySelector('.modal-backdrop.open'))document.body.style.overflow='';
-  if(wasInFront&&isMember())(document.querySelector(settingsReturnSelector)||$('global-user-btn'))?.focus({preventScroll:true});
+  if(wasInFront&&isMember())$('global-user-btn')?.focus({preventScroll:true});
  }
  async function resetPrivate(revoke=true,recovery=false){clearLoginCandidate();if(localSave)await localSave;if(!ownsPage())return;pruneWardrobePreviews(true);const old=session,pending=queue.length?{member:old?.member.id,queue:queue.slice()}:null;++epoch;syncPromise=null;syncing=false;retrySourceBaseline=null;stopAutoSync();lastSyncAttempt=0;viewsPending=false;metadataPending=false;session=null;base=null;projected=null;meta=null;itinerary=null;queue=[];conflict='';seen=0;files.clear();previewFiles.clear();fileReads.clear();fileLinks.clear();fileCacheEpoch++;lastSync=0;lastError='';lastErrorCode='';busyRetries=0;retryAt=0;refreshPending=false;lastSyncNotice='';lastSyncNoticeAt=0;closeDetail();closeSettings();v7ClearViews();MEMBERS=[];MEMBER_AVATARS={};DAY_REGION_MAP={};tripStart='';currentUser='';setAccess('locked');await persistTail.catch(()=>{});if(!ownsPage())return;await privateWrite(()=>clearPrivateState(recovery&&pending?pending:null));if(old&&revoke&&CAApi.online)try{await CAApi.request('logout',{},old)}catch(_){} }
  async function leave(){if(!ownsPage()||busy)return;if(queue.length){notice('有待同步變更，請先同步或在待同步管理中明確撤銷。');return}if(session&&!CAApi.online){notice('請連線後登出，才能撤銷伺服器登入憑證。');return}if(session&&!confirm('切換身分會清除私人離線資料，雲端資料不受影響。'))return;setBusy(true);try{await resetPrivate();renderGate()}finally{setBusy(false)}}
@@ -513,39 +512,28 @@ const V7=(()=>{
   if(queue.length||refreshPending||!lastSync)return ['pending','待同步'];
   return ['ok',CAApi.demo?'本機示意':health?.testOnly?'測試已同步':'已同步'];
  }
+ function syncDetails(){
+  const source=CAApi.demo?'本機示意資料':health?.testOnly?'隔離測試資料':'Google Sheet';
+  const stamp=lastSync?(CAApi.demo?'最後更新 ':'最後同步 ')+dateLabel(lastSync):'尚未完成同步';
+  return [source,stamp,queue.length?queue.length+' 筆待傳':''].filter(Boolean).join(' · ');
+ }
  function status(){
   if(!isMember())return;
   const [mode,label]=syncState();
   const settingsLabel=$('v7-settings-sync-state');
   if(settingsLabel)settingsLabel.textContent=label;
-  const syncButton=document.querySelector('.sync-btn');
-  syncButton?.classList.toggle('syncing',syncing);
-  syncButton?.setAttribute('aria-busy',String(syncing));
-  syncButton?.setAttribute('title','立即同步 · '+label);
-  syncButton?.setAttribute('aria-describedby','v7-status');
-  const date=new Date(lastSync);
-  const time=!lastSync?'':date.toDateString()===new Date().toDateString()
-   ?date.toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
-   :(date.getMonth()+1)+'/'+date.getDate();
-  const count=queue.length;
-  const detail=[label,lastError,!CAApi.online&&mode!=='offline'?'目前離線':'',count?count+' 筆待同步':'',lastSync?(CAApi.demo?'最後本機更新 ':'最後同步 ')+dateLabel(lastSync):'尚未完成同步','開啟設定與離線資料'].filter(Boolean).join(' · ');
-  const el=$('v7-status');
-  const line=count?(count>99?'99+':count)+' 筆待傳':time;
-  let button=el.querySelector('button');
-  if(!button){
-   button=document.createElement('button');
-   button.type='button';
-   button.className='v7-status-button';
-   button.addEventListener('click',()=>openSettings(button));
-   el.replaceChildren(button);
-  }
-  if(button.getAttribute('aria-label')===detail&&button.dataset.status===mode&&button.dataset.line===line)return;
-  button.dataset.status=mode;
-  button.dataset.line=line;
-  button.title=detail;
-  button.setAttribute('aria-label',detail);
-  button.innerHTML='<b>'+H(label)+'</b>'+(line?'<small>'+H(line)+'</small>':'')+
-   (mode==='retry'?'<span class="sync-text">上次同步失敗，將自動重試</span>':'');
+  const details=$('v7-settings-sync-details');
+  if(details)details.textContent=syncDetails();
+
+  // All outstanding work shares one marker. Keep the action available even
+  // when a retry, an attachment or a conflict is waiting for attention.
+  const button=document.querySelector('.sync-btn');
+  const rotating=syncing&&CAApi.online;
+  button.classList.toggle('syncing',rotating);
+  button.dataset.sync=rotating?'syncing':mode==='ok'?'synced':'unsynced';
+  button.setAttribute('aria-busy',String(rotating));
+  $('v7-status').textContent=rotating?(activeAttachment?'上傳中':'同步中'):
+    mode==='retry'?'上次同步失敗，將自動重試':label;
  }
  async function sync(manual=false,quiet=false,target=''){
   if(syncPromise){if(manual&&!quiet)syncNotice('正在同步，可繼續操作');return syncPromise}
@@ -1107,7 +1095,7 @@ const V7=(()=>{
   if(settingsInFront()&&(key||!$('v7-settings').contains(document.activeElement)))focusSettings(key);
  }
  function renderSettingsHome(){$('v7-settings-title').textContent='設定與離線資料';$('v7-settings-back').hidden=true;const pending=queue.length,unread=base.history.filter(e=>e.seq>seen&&e.actor!==actor()).length; const settingsBody=$('v7-settings-body'),previousScroll=settingsBody.scrollTop;const used=totalBytes(),keepStorage=settingsBody.querySelector('.local-storage-panel')?.open??used>=LIMIT*.8;
-  settingsBody.innerHTML=`<div class="v7-set-group"><div class="v7-set-row"><span><b>${H(session.member.label)}</b><small>${health?.pinRequired===false?'角色登入':'個人 PIN 已驗證'}${remember?' · 記住裝置':''}</small></span>${memberAvatar('settings')}</div><div class="v7-set-row"><span><b id="v7-settings-sync-state">${H(syncState()[1])}</b><small>${CAApi.demo?'本機示意資料 · 最後更新':health?.testOnly?'隔離測試資料 · 最後同步':'Google Sheet · 最後同步'} ${H(dateLabel(lastSync))}</small></span><button class="mini-btn" data-settings-key="sync" onclick="V7.sync(true)" data-v7-busy>同步</button></div>${refreshPending&&!lastError?'<div class="v7-set-row"><p class="v7-note" role="status">正在更新雲端資料，目前顯示上次已確認的內容。</p></div>':''}${lastError?`<div class="v7-set-row"><p class="${lastErrorCode==='BUSY'?'v7-note':'v7-error'}" role="status">${H(lastError)}</p></div>`:''}${CAApi.settingsControl?`<button class="v7-action" data-settings-key="network" onclick="CAApi.settingsControl.activate()">${H(CAApi.settingsControl.label)} <span>›</span></button>`:''}</div>
+  settingsBody.innerHTML=`<div class="v7-set-group"><div class="v7-set-row"><span><b>${H(session.member.label)}</b><small>${health?.pinRequired===false?'角色登入':'個人 PIN 已驗證'}${remember?' · 記住裝置':''}</small></span>${memberAvatar('settings')}</div><div class="v7-set-row"><span><b id="v7-settings-sync-state">${H(syncState()[1])}</b><small id="v7-settings-sync-details">${H(syncDetails())}</small></span><button class="mini-btn" data-settings-key="sync" onclick="V7.sync(true)" data-v7-busy>同步</button></div>${refreshPending&&!lastError?'<div class="v7-set-row"><p class="v7-note" role="status">正在更新雲端資料，目前顯示上次已確認的內容。</p></div>':''}${lastError?`<div class="v7-set-row"><p class="${lastErrorCode==='BUSY'?'v7-note':'v7-error'}" role="status">${H(lastError)}</p></div>`:''}${CAApi.settingsControl?`<button class="v7-action" data-settings-key="network" onclick="CAApi.settingsControl.activate()">${H(CAApi.settingsControl.label)} <span>›</span></button>`:''}</div>
   <div class="v7-set-group"><div class="v7-set-row"><span><b>節省流量模式</b><small id="v7-low-data-description">${intervalLabel()}。可隨時手動同步。</small></span><button type="button" class="v7-toggle" role="switch" aria-label="節省流量模式" aria-checked="${lowData}" aria-describedby="v7-low-data-description" data-settings-key="low-data" onclick="V7.toggleLowData()"><span class="v7-toggle-track" aria-hidden="true"><span class="v7-toggle-thumb"></span></span></button></div></div>
   <div class="v7-set-group"><div class="v7-set-row"><span>離線附件<small>${files.size} 份檔案</small></span><b>${formatBytes([...files.values()].reduce((s,f)=>s+f.blob.size,0))}</b></div><button class="v7-action" data-settings-key="download" onclick="V7.downloadAll()">全部憑證離線保存 ${fileDownloadIcon}</button></div>${pending||conflict?`<div class="v7-set-group"><div class="v7-set-row"><span><b>待同步管理</b><small>${pending} 筆 · ${conflict?H(conflict):'變更保留在本機'}</small></span></div>${conflict?conflictDetails():''}${queue.map(pendingRow).join('')}${conflict?'<div class="v7-set-row"><button class="sheet-btn-sec" data-settings-key="cloud" onclick="V7.resolveConflict(false)">採用雲端版本</button><button class="submit-btn" data-settings-key="local" onclick="V7.resolveConflict(true)">確認保留本機修改</button></div>':''}</div>`:''}<div class="v7-set-group"><button type="button" class="v7-action v7-activity-entry" data-settings-key="activity" onclick="V7.openActivity()"><span><b>近期動態</b><small>${unread?unread+' 則未讀':'查看操作紀錄'}</small></span><span class="v7-activity-trailing">${unread?`<span class="v7-activity-count">${unread>99?'99+':unread}</span>`:''}<span aria-hidden="true">›</span></span></button></div><details class="v7-set-group local-storage-panel" ${keepStorage?'open':''}>
  <summary data-settings-key="storage"><b>儲存空間</b><span>${formatBytes(used)} / 100 MB</span></summary>
@@ -1121,9 +1109,8 @@ const V7=(()=>{
  function openActivity(){activityLimit=20;if(!isMember())return;settingsScroll=$('v7-settings-body').scrollTop;settingsView='activity';renderSettings();$('v7-settings-body').scrollTop=0;focusSettings()}
  function backSettings(){if(!isMember())return;settingsView='home';renderSettings();$('v7-settings-body').scrollTop=settingsScroll;focusSettings('activity')}
  function settingsBackOrClose(){if(settingsView==='activity')backSettings();else closeSettings()}
- function openSettings(trigger){
+ function openSettings(){
   if(!isMember())return;
-  settingsReturnSelector=trigger?.matches('.v7-status-button')?'#v7-status .v7-status-button':'#global-user-btn';
   settingsView='home';settingsScroll=0;renderSettings();
   $('v7-settings').classList.add('open');$('v7-settings-body').scrollTop=0;document.body.style.overflow='hidden';
   document.addEventListener('focusin',containSettingsFocus);
