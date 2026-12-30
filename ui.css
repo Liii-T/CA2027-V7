@@ -50,8 +50,17 @@ body .form-head h2, body .v7-gate h1 { font-size: 16px; letter-spacing: -.02em; 
 .plan-name-row .field-label { grid-column: 1; grid-row: 1; margin: 0; }
 .plan-name-row .field-input { grid-column: 1 / -1; grid-row: 2; }
 .plan-name-row .plan-source-toggle { grid-column: 2; grid-row: 1; width: auto; min-height: 36px; padding: 6px 8px; background: transparent; color: var(--primary); font-size: 12px; }
-.plan-source-menu { padding: 4px; }
-.plan-source-menu button { min-height: 44px; }
+#v7-editor-form :is(.plan-source-field,.plan-source-menu,.plan-name-row) { min-width: 0; }
+.plan-source-menu { padding: 4px; max-height: clamp(180px,38dvh,320px); }
+.plan-source-menu > button {
+  display: block; flex: 0 0 auto; width: 100%; min-width: 0; height: auto; min-height: 44px;
+  text-align: left; white-space: normal; overflow-wrap: anywhere; line-height: 1.45;
+  font-size: 14px; font-weight: 550;
+}
+.plan-source-menu > button :is(small,span) { display: block; white-space: normal; }
+.plan-source-menu > button small { margin-bottom: 2px; font-size: 12px; color: var(--text-sub); font-weight: 500; }
+.plan-source-menu > button[aria-pressed=true] { background: #edf4ff; color: var(--primary); }
+.plan-source-label { white-space: normal; overflow-wrap: anywhere; }
 .plan-ticket-toggle { justify-content: space-between; width: 100%; min-height: 44px; }
 
 .segmented-field { border: 0; padding: 0; margin: 0; min-width: 0; }
@@ -337,9 +346,8 @@ body .v7-sync-cluster .sync-btn, body .modal-card .form-close,body .v7-sync-clus
  min-height:44px;min-width:44px;height:44px;justify-content:center;
 }
 body .v7-sync-cluster .sync-btn {width:44px}
-body .v7-sync-cluster .sync-btn.syncing .ui-icon {animation:ca-sync-turn 1.4s linear infinite}
+body .v7-sync-cluster .sync-btn.syncing .ui-icon {animation:ca-sync-turn 1.4s linear infinite reverse;transform-origin:center}
 body .v7-sync-cluster .sync-text {position:absolute;overflow:hidden;width:1px;height:1px;clip-path:inset(50%);white-space:nowrap}
-body .v7-sync-cluster .v7-status-dot {width:8px;height:8px}
 body .sync-attention {display:grid;place-items:center;font-size:12px;font-weight:750;border-radius:50%;background:var(--danger);color:#fff;width:18px;height:18px}
 body .sync-quantity {font-size:12px;font-variant-numeric:tabular-nums;font-weight:650}
 body .offline-symbol {color:#6a6974}
@@ -375,9 +383,11 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
 .attachment-status .mini-btn {font-size:12px;margin-right:4px;min-height:44px;color:var(--primary);background:white}
 
 /* Itinerary and ticket wallet */
-.cal-short-day, .month-toggle, .ticket-short { display:none; }
-.cal-title { margin:0; }
-.cal-card .today-btn { min-height:44px; min-width:48px; }
+.cal-short-day, .cal-week-label, .month-toggle, .ticket-short { display:none; }
+.cal-card .cal-top { display:flex; flex-flow:row wrap; align-items:center; gap:0 10px; }
+.cal-title { margin:0 auto 0 0; }
+.cal-card .today-btn { min-height:44px; min-width:46px; padding:0; background:transparent; }
+.cal-card .today-btn span { display:block; padding:6px 11px; border-radius:10px; background:var(--pill-bg); font-size:13px; line-height:1.35; }
 .cal-card .v7-clock .v7-clock-date { font-size:12px; color:var(--text-sub); white-space:nowrap; }
 .cal-card .v7-clock .v7-clock-place { font-size:13px; font-weight:600; }
 #app .day-board :is(.slot-add-btn,.mini-btn) { min-height:44px; font-size:13px; }
@@ -385,9 +395,6 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
 .day-board .plan-card-tools { width:44px; flex-basis:44px; }
 .day-board .plan-card-heading > .it-card-content { min-height:44px; }
 .day-board .slot-block { margin-top:6px; }
-.day-stepper { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:10px; }
-.day-stepper .mini-btn { min-height:44px; background:#f5f5f7; font-size:14px; padding-inline:6px; }
-.day-stepper small { font-size:12px; color:var(--text-sub); font-variant-numeric:tabular-nums; }
 .plan-ticket-list { display:grid; gap:8px; }
 .plan-ticket-list button { display:flex; align-items:center; justify-content:space-between; gap:10px; text-align:left; padding:12px; background:#f5f5f7; border:0; border-radius:12px; }
 .plan-ticket-list strong { display:block; font-size:15px; overflow-wrap:anywhere; }
@@ -397,42 +404,39 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
   .cal-card { padding:12px; }
   .cal-card .v7-clock { margin-bottom:2px; padding-bottom:8px; gap:14px; }
   .cal-card .v7-clock-cell { column-gap:3px; }
-  .cal-card .cal-top { margin-bottom:4px; gap:6px; }
-  .cal-title > span { display:none; }
-  .cal-card .month-toggle { display:inline-flex; align-items:center; gap:6px; background:none; border:0; padding:0; min-height:44px; font:inherit; letter-spacing:inherit; }
+  .cal-card .cal-top { margin-bottom:4px; }
+  .cal-card .month-toggle {
+    display:inline-flex; align-items:center; justify-content:center; gap:3px; min-height:44px;
+    background:transparent; border:0; padding:0 2px; font-size:13px; font-weight:650; color:var(--primary);
+  }
   .month-toggle[aria-expanded=true] svg { transform:rotate(180deg); }
-  .cal-card.is-compact :is(.cal-legend,.cal-weekdays,.empty,.cal-cell-top,.cal-city,.cal-count) { display:none; }
+  .cal-card.is-compact :is(.cal-weekdays,.empty,.cal-cell-top,.cal-city,.cal-count) { display:none; }
   .cal-card.is-compact .cal-grid {
-    display:grid; grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:max(44px,calc((100% - 24px) / 7)); gap:4px;
+    display:grid; grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:max-content; gap:5px;
     overflow-x:auto; scrollbar-width:none; scroll-snap-type:x proximity; overscroll-behavior-x:contain;
   }
   .cal-card.is-compact .cal-grid::-webkit-scrollbar { display:none; }
   .cal-card.is-compact .cal-cell.trip-day {
-    min-height:60px; border:0; border-radius:12px; padding:0; justify-content:center;
+    min-width:4.5rem; min-height:68px; border:0; border-radius:12px; padding:6px; justify-content:center;
     color:var(--ink) !important; background:#f5f5f7 !important; scroll-snap-align:center;
   }
+  .cal-card.is-compact .trip-day:nth-child(1 of .trip-day) { scroll-snap-align:start; }
+  .cal-card.is-compact .trip-day:nth-last-child(1 of .trip-day) { scroll-snap-align:end; }
   .cal-card.is-compact .cal-cell.trip-day.selected { background:var(--ink) !important; color:white !important; box-shadow:none; }
   .cal-card.is-compact .cal-cell.trip-day:focus-visible { outline:2px solid var(--primary); outline-offset:-2px; }
-  .cal-card.is-compact .cal-short-day { display:grid; justify-items:center; gap:3px; font-size:12px; }
-  .cal-short-day strong { font-size:14px; font-weight:650; font-variant-numeric:tabular-nums; }
-  .cal-short-day::after { content:''; width:5px; height:5px; border-radius:50%; background:var(--day-color); }
-  .cal-cell.selected .cal-short-day::after { background:white; }
-  .cal-card:not(.is-compact) .cal-top { margin-bottom:10px; }
+  .cal-card.is-compact .cal-short-day { display:grid; justify-items:center; gap:3px; font-size:0.75rem; line-height:1.25; text-align:center; }
+  .cal-short-day strong { font-size:0.9375rem; font-weight:700; font-variant-numeric:tabular-nums; }
+  .cal-short-day .cal-destination { font-weight:550; max-width:9em; overflow-wrap:anywhere; text-wrap:balance; }
+  .cal-cell:not(.selected) .cal-short-day > span { color:var(--text-sub); }
   .cal-card:not(.is-compact) .cal-cell { padding-inline:3px; }
   .cal-card:not(.is-compact) .cal-cell-top { font-size:11px; }
   .day-board { padding:12px; }
   .day-board .day-board-head { margin-bottom:4px; padding-bottom:8px; }
 }
-@media (max-width:385px) {
-  .cal-card.is-compact .cal-grid { grid-auto-columns:max(44px,calc((100% - 20px) / 6)); }
-}
-@media (max-width:330px) {
-  .cal-card.is-compact .cal-grid { grid-auto-columns:max(44px,calc((100% - 16px) / 5)); }
-}
 @media (max-width:760px) and (max-height:650px) {
   .main[data-view=itinerary] { gap:8px; padding-top:8px; }
   .cal-card.is-compact { padding-block:8px; }
-  .cal-card.is-compact .cal-cell.trip-day { min-height:54px; }
+  .cal-card.is-compact .cal-cell.trip-day { min-height:62px; padding-block:4px; }
   .cal-card.is-compact .v7-clock { padding-bottom:5px; margin:0; }
   .day-board .slot-block .slot-block-head { margin-bottom:2px; }
 }
@@ -444,6 +448,33 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
   .cal-card:not(.is-compact) .cal-cell.selected .cal-cell-top > span:first-child { padding-inline:2px; margin-inline:-2px; }
 }
 
+/* Magnified text needs more room than the fixed month columns can provide.
+   Include the weekday in each date tile when dates flow to shorter rows. */
+.large-type .cal-card .v7-clock > .v7-clock-cell { grid-template-columns:minmax(0,1fr); text-align:center; }
+.large-type .cal-card .v7-clock :is(.v7-clock-date,.v7-clock-place,strong) { grid-area:auto; }
+.large-type .cal-card .v7-clock .v7-clock-date { white-space:normal; }
+.large-type .cal-card .cal-top { row-gap:4px; }
+.large-type .cal-card .cal-top .today-btn { font-size:inherit; padding:0; }
+.large-type .day-board .day-board-head { align-items:stretch; }
+.large-type .day-board .day-title-line .tag { white-space:normal; overflow-wrap:anywhere; }
+@media (max-width:760px){
+  .large-type .cal-card .cal-title { flex-basis:100%; }
+  .large-type .cal-card .month-toggle { margin-right:auto; }
+  .large-type .cal-card .cal-top { margin-top:8px; }
+}
+.large-type .cal-card .cal-weekdays, .large-type .cal-card .cal-cell.empty { display:none; }
+.large-type .cal-card .cal-week-label { display:block; font-weight:500; }
+.large-type .cal-card .cal-day-num { display:none; }
+.large-type .cal-card .cal-cell-top { flex-flow:row wrap; }
+.large-type .cal-card:not(.is-compact) .cal-cell { padding:9px; }
+@media (min-width:761px) {
+  .large-type .cal-card .cal-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,118px),1fr)); gap:6px; }
+  .xl-type .cal-card .cal-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr)); }
+}
+@media (max-width:760px) {
+  .large-type .cal-card:not(.is-compact) .cal-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,118px),1fr)); gap:6px; }
+  .xl-type .cal-card:not(.is-compact) .cal-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
 .ticket-summary h2 { margin:0; }
 .ticket-summary { gap:10px; margin-bottom:12px; }
 .ticket-file-field small { font-size:12px; color:var(--text-sub); }
@@ -639,7 +670,7 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
 .trip-list-card .trip-list-actions .select-btn { min-height: 44px; }
 .trip-list-card .trip-list-actions .select-btn:not(.checked) { background: var(--pill-bg); color: var(--ink); }
 .trip-list-card .scheduled-label, .trip-preview-meta { font-size: 12px; }
-.trip-list-card .scheduled-label { font-weight: 650; }
+.trip-list-card .scheduled-label { margin: 0 0 5px; line-height: 1.4; font-weight: 650; }
 @media (max-width: 460px) {
   .main[data-card-layout] { column-gap: 6px; }
   .review-tools :is(.quick-toggle,.quick-select,.open-filters) { font-size: 12px; padding-inline: 9px; }
@@ -653,4 +684,92 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
   .planning-summary td { font-size: 16px; }
   .trip-list-card > .trip-list-surface { padding: 10px; column-gap: 6px; }
   .trip-list-main { gap: 8px; }
+}
+
+/* Planning controls sit on the page. Reserve white surfaces for the records. */
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) .review-tools :is(.quick-select,.quick-toggle,.open-filters) {
+  border: 0; color: var(--text-sub); background: transparent; font-weight: 550; padding-inline: 7px;
+}
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) .review-tools :is(.is-filtered,[aria-pressed=true]) {
+  color: var(--primary); background: #e4efff; font-weight: 650;
+}
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #review-layout { background: transparent; }
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #review-layout button {
+  background: transparent; box-shadow: none; color: var(--text-sub);
+}
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #review-layout [aria-pressed=true] {
+  color: var(--ink); background: #e5e5eb; border-radius: 13px;
+}
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) > :is(#filters,#review-layout) { margin-bottom: 15px; }
+#app .trip-list-card .card-title { font-size: 16px; line-height: 1.38; font-weight: 700; color: var(--ink); }
+#app .trip-list-card { border-color: #e4e4ea; box-shadow: 0 2px 4px #18181b08; }
+@media (min-width: 375px) {
+  .main[data-card-layout=list] .trip-list-main .thumb-wrap { width: 78px; height: 78px; flex: 0 0 78px; }
+  .main[data-card-layout=list] .trip-list-main { gap: 12px; }
+}
+
+/* Detect enlarged text without relying on the width of a particular device. */
+.ca-font-probe { position:fixed; visibility:hidden; pointer-events:none; top:0; left:0; font-size:1rem; line-height:1; width:max-content; }
+body .bottom-nav .tab-btn { height:auto; min-height:56px; white-space:normal; min-width:0; }
+body .bottom-nav .tab-btn span { max-width:100%; overflow-wrap:anywhere; text-wrap:balance; line-height:1.2; }
+body .topbar .subnav { height:auto; }
+body .topbar .subnav .tab-btn { height:auto; min-width:0; white-space:normal; }
+.large-type .bottom-inner .tab-btn { padding-block:5px; }
+.large-type .main { padding-bottom:calc(145px + env(safe-area-inset-bottom)); }
+.large-type .review-tools { flex-wrap:wrap; gap:4px; }
+.large-type .review-tools .quick-select { max-width:100%; }
+.large-type .review-tools .quick-select span { white-space:normal; overflow-wrap:anywhere; }
+.large-type .review-tools button { white-space:normal; max-width:100%; }
+.large-type .plan-name-row { grid-template-columns:minmax(0,1fr) minmax(0,auto); }
+.large-type .plan-name-row .plan-source-toggle { white-space:normal; }
+.large-type .planning-summary :is(th,td,small,span) { white-space:normal; overflow-wrap:anywhere; }
+.large-type .trip-list-card :is(.tag,.select-btn,.price-sub,.price-main) { white-space:normal; overflow-wrap:anywhere; }
+@media (max-width: 520px) {
+  .large-type .topbar .subnav svg { display:none; }
+  .large-type .topbar .subnav .tab-btn { padding:4px; }
+  .large-type .topbar-row .brand h1 { white-space:normal; }
+  .large-type .topbar-row .user-badge-btn #global-user-name { display:none; }
+  .large-type .main[data-card-layout=list] .trip-list-card > .trip-list-surface {
+    grid-template-columns:minmax(0,1fr) 44px; grid-template-areas:'main menu' 'actions actions';
+  }
+  .large-type .trip-list-card .trip-list-actions .select-btn { width:100%; }
+  .large-type .trip-list-card .trip-list-main { align-items:flex-start; }
+  .large-type .trip-list-card .card-title { overflow-wrap:anywhere; }
+  .large-type .main[data-card-layout=list] .trip-list-main .thumb-wrap { height:60px; width:60px; flex-basis:60px; }
+}
+@media (max-width: 374px) {
+  .large-type .plan-name-row { display:flex; flex-direction:column; align-items:stretch; }
+  .large-type .plan-name-row .plan-source-toggle { padding-inline:0; }
+}
+@media (max-width: 520px) {
+  .large-type .bottom-nav .tab-btn { justify-content:flex-start; }
+  .large-type .topbar .subnav .tab-btn span { text-wrap:balance; }
+  .large-type .main[data-card-layout=grid] .ticket-head {
+    grid-template-columns:minmax(0,1fr); grid-template-areas:"edit" "tags" "title";
+  }
+  .large-type .main[data-card-layout=grid] .ticket-head .ticket-tools { justify-self:end; margin:0; }
+  .large-type .main[data-card-layout=grid] .ticket-head .tags { flex-direction:row; align-items:center; gap:4px; }
+  .large-type .ticket-card .ticket-btn { white-space:normal; overflow-wrap:anywhere; }
+  .large-type .ticket-card .ticket-actions { align-items:stretch; }
+  .large-type .ticket-head .ticket-date .ticket-short { display:inline; }
+  .large-type .ticket-head .ticket-date .ticket-full { display:none; }
+  .large-type .packing-toolbar { flex-wrap:wrap; }
+  .large-type .review-tools .quick-select select { min-width:0; max-width:100%; }
+  .large-type .wardrobe-heading { flex-wrap:wrap; }
+  .xl-type .wardrobe-heading h2 { flex:none; }
+  .xl-type .money-summary { grid-template-columns:minmax(0,1fr); }
+  .xl-type .money-summary-primary { align-items:flex-start; }
+  .xl-type .topbar .brand h1 { line-height:1.2; text-wrap:balance; }
+  .xl-type .topbar-row > .mobile-brand .brand-icon { display:none; }
+  .xl-type .plan-name-row { display:flex; flex-direction:column; align-items:stretch; }
+  .xl-type .plan-name-row .plan-source-toggle { padding-inline:0; }
+  .xl-type .trip-list-card .card-title { display:block; }
+  .xl-type .planning-summary { display:grid; grid-auto-flow:column; grid-template-rows:repeat(3,auto); grid-template-columns:auto minmax(0,1fr); }
+  .xl-type .planning-summary colgroup { display:none; }
+  .xl-type .planning-summary :is(thead,tbody,tr) { display:contents; }
+  .xl-type .planning-summary :is(th,td) { display:flex; align-items:center; padding:6px 8px; }
+  .xl-type .planning-summary th:nth-child(2) { border-radius:12px 0 0 12px; }
+  .xl-type .planning-summary td:nth-child(2) { border-radius:0 12px 12px 0; }
+  .xl-type .planning-summary td { justify-content:flex-end; gap:4px; flex-wrap:wrap; text-align:right; }
+  .xl-type .planning-summary td small { flex:none; }
 }

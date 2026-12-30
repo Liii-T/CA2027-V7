@@ -496,7 +496,7 @@ const V7=(()=>{
   $('v7-settings').classList.remove('open');settingsView='home';settingsScroll=0;
   $('v7-settings-body').replaceChildren();$('v7-settings-title').textContent='設定與離線資料';$('v7-settings-back').hidden=true;
   if(!document.querySelector('.modal-backdrop.open'))document.body.style.overflow='';
-  if(wasInFront&&isMember())document.querySelector(settingsReturnSelector)?.focus({preventScroll:true});
+  if(wasInFront&&isMember())(document.querySelector(settingsReturnSelector)||$('global-user-btn'))?.focus({preventScroll:true});
  }
  async function resetPrivate(revoke=true,recovery=false){clearLoginCandidate();if(localSave)await localSave;if(!ownsPage())return;pruneWardrobePreviews(true);const old=session,pending=queue.length?{member:old?.member.id,queue:queue.slice()}:null;++epoch;syncPromise=null;syncing=false;retrySourceBaseline=null;stopAutoSync();lastSyncAttempt=0;viewsPending=false;metadataPending=false;session=null;base=null;projected=null;meta=null;itinerary=null;queue=[];conflict='';seen=0;files.clear();previewFiles.clear();fileReads.clear();fileLinks.clear();fileCacheEpoch++;lastSync=0;lastError='';lastErrorCode='';busyRetries=0;retryAt=0;refreshPending=false;lastSyncNotice='';lastSyncNoticeAt=0;closeDetail();closeSettings();v7ClearViews();MEMBERS=[];MEMBER_AVATARS={};DAY_REGION_MAP={};tripStart='';currentUser='';setAccess('locked');await persistTail.catch(()=>{});if(!ownsPage())return;await privateWrite(()=>clearPrivateState(recovery&&pending?pending:null));if(old&&revoke&&CAApi.online)try{await CAApi.request('logout',{},old)}catch(_){} }
  async function leave(){if(!ownsPage()||busy)return;if(queue.length){notice('有待同步變更，請先同步或在待同步管理中明確撤銷。');return}if(session&&!CAApi.online){notice('請連線後登出，才能撤銷伺服器登入憑證。');return}if(session&&!confirm('切換身分會清除私人離線資料，雲端資料不受影響。'))return;setBusy(true);try{await resetPrivate();renderGate()}finally{setBusy(false)}}
@@ -513,14 +513,20 @@ const V7=(()=>{
   syncButton?.classList.toggle('syncing',syncing);
   syncButton?.setAttribute('aria-busy',String(syncing));
   const mark=mode==='offline'?'<svg class="offline-symbol" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m3 3 18 18M3 9q1.2-1 2.7-1.8M10 6q6-1 11 3M6 13q2-2 5-2m5 1 2 1M9 17q3-3 6 0M12 20h.01"/></svg>':
-   mode==='error'?'<span class="sync-attention" aria-hidden="true">!</span>':'<span class="v7-status-dot" aria-hidden="true"></span>';
+   mode==='error'?'<span class="sync-attention" aria-hidden="true">!</span>':'';
   const count=queue.length?`<span class="sync-quantity" aria-hidden="true">${Math.min(99,queue.length)}${queue.length>99?'+':''}</span>`:'';
   const detail=[label,lastError,!CAApi.online?'目前離線':'',queue.length?queue.length+' 筆待同步':'',(CAApi.demo?'最後本機更新 ':'最後同步 ')+dateLabel(lastSync),'開啟設定與離線資料'].filter(Boolean).join(' · ');
   const el=$('v7-status');
+  syncButton?.setAttribute('title','同步試算表 · '+label);
+  syncButton?.setAttribute('aria-describedby','v7-status');
   if(el.firstElementChild?.getAttribute('aria-label')===detail&&el.firstElementChild.dataset.status===mode)return;
   const hadFocus=el.contains(document.activeElement);
-  el.innerHTML=`<button type="button" class="v7-status-button" data-status="${mode}" title="${H(detail)}" aria-label="${H(detail)}" onclick="V7.openSettings(this)">${mark}${count}<b class="sync-text">${label}</b></button>`;
-  if(hadFocus)el.querySelector('button').focus({preventScroll:true});
+  // No empty, focusable status button when there is no action to take.
+  const show=!!(mark||count);
+  const attrs=`data-status="${mode}" aria-label="${H(detail)}"`;
+  el.innerHTML=show?`<button type="button" class="v7-status-button" ${attrs} title="${H(detail)}" onclick="V7.openSettings(this)">${mark}${count}<b class="sync-text">${label}</b></button>`:
+   `<span class="sync-text" ${attrs}>${label}</span>`;
+  if(hadFocus)(el.querySelector('button')||syncButton)?.focus({preventScroll:true});
  }
  async function sync(manual=false,quiet=false,target=''){
   if(syncPromise){if(manual&&!quiet)syncNotice('正在同步，可繼續操作');return syncPromise}

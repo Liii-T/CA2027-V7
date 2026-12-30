@@ -336,10 +336,10 @@ function editPlan(id,preset={},copy=false){
  const suggestion=importing?tripImportSuggestion(importing):null;
  delete d.pickDay;
  if(copy){d.state='pending';d.reason=''}
- const sources=['exp','food','hotel'].flatMap(k=>active(k).filter(r=>r.checked||r.id===d.sourceId).map(r=>({id:r.id,label:kindLabel(k)+' · '+r.region+' · '+r.name})));
+ const sources=['exp','food','hotel'].flatMap(k=>active(k).filter(r=>r.checked||r.id===d.sourceId).map(r=>({id:r.id,context:[kindLabel(k),r.region].filter(Boolean).join(' · '),name:r.name,label:[kindLabel(k),r.region,r.name].filter(Boolean).join(' · ')})));
  const selected=sources.find(x=>x.id===d.sourceId);
  const nameField=`<div class="plan-name-row">${textField('title','行程名稱',d.title,{required:true})}<button type="button" class="sheet-btn-sec plan-source-toggle" aria-expanded="false" aria-controls="plan-source-menu">匯入已勾選行程</button></div>`;
- const picker=`<div class="plan-source-field" ${selected?'':'hidden'}><input type="hidden" name="sourceId" value="${esc(d.sourceId)}"><small class="plan-source-label" ${selected?'':'hidden'}>${selected?'已綁定：'+esc(selected.label):''}</small><div id="plan-source-menu" class="plan-source-menu" hidden><button type="button" data-source="">手動輸入</button>${sources.map(x=>`<button type="button" data-source="${esc(x.id)}">${esc(x.label)}</button>`).join('')||'<small>尚無已勾選的規劃項目</small>'}</div></div>`;
+ const picker=`<div class="plan-source-field" ${selected?'':'hidden'}><input type="hidden" name="sourceId" value="${esc(d.sourceId)}"><small class="plan-source-label" ${selected?'':'hidden'}>${selected?'已綁定：'+esc(selected.label):''}</small><div id="plan-source-menu" class="plan-source-menu" hidden><button type="button" data-source="">手動輸入</button>${sources.map(x=>`<button type="button" data-source="${esc(x.id)}"><small>${esc(x.context)}</small><span>${esc(x.name)}</span></button>`).join('')||'<small>尚無已勾選的規劃項目</small>'}</div></div>`;
  const tickets=`<div class="plan-ticket-field"><button type="button" class="sheet-btn-sec plan-ticket-toggle" aria-expanded="false" aria-controls="plan-ticket-options">${d.ticketIds.length?'憑證 '+d.ticketIds.length+' 份':'＋ 加入憑證'}</button><div id="plan-ticket-options" hidden>${multiField('ticketIds','選擇憑證',ticketOpts(),d.ticketIds)}</div></div>`;
  const title=copy?'複製行程':old?'編輯行程':'新增行程';
  const html=nameField+picker+(pickDay?selectField('day',old?'行程日期':'導入日期',suggestion?.day??d.day,suggestion?.options||dayOpts()):'')+segmentedField('slot','主要時段',suggestion?.slot??d.slot,[['早','早'],['午','中'],['晚','晚']])+textField('address','地址／導航目的地',d.address)+textField('meta','詳細備註',d.meta,{area:true,placeholder:'交通方式、注意事項，或需要補充的時間'})+tickets+(d.state==='cancelled'?`<div class="v7-note">已取消 · ${esc(d.reason)}（可於行程卡片恢復）</div>`:d.state==='done'?'<div class="v7-note">✓ 已完成（可於行程卡片切換）</div>':'')+(!copy&&old?deleteButton('plans',old):'');
@@ -353,7 +353,15 @@ function editPlan(id,preset={},copy=false){
  },'儲存行程');
  if(!form)return;
  const toggle=form.querySelector('.plan-source-toggle'),menu=form.querySelector('.plan-source-menu'),label=form.querySelector('.plan-source-label'),sourceField=form.querySelector('.plan-source-field');
- const show=open=>{sourceField.hidden=!open&&label.hidden;menu.hidden=!open;toggle.setAttribute('aria-expanded',String(open))};
+ const show=open=>{
+  sourceField.hidden=!open&&label.hidden;
+  menu.hidden=!open;toggle.setAttribute('aria-expanded',String(open));
+  if(open){
+   const current=form.elements.sourceId.value;
+   for(const option of menu.querySelectorAll('[data-source]'))option.setAttribute('aria-pressed',String(option.dataset.source===current));
+   menu.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+  }
+ };
  toggle.addEventListener('click',()=>show(menu.hidden));
  menu.addEventListener('click',e=>{const btn=e.target.closest('[data-source]');if(!btn)return;const src=btn.dataset.source;const k=['exp','food','hotel'].find(k=>rec(k,src));if(k){const x=rec(k,src);form.elements.title.value=x.name;form.elements.address.value=x.address||'';form.elements.meta.value=[x.time,x.note].filter(Boolean).join('\n');label.textContent='已綁定：'+(sources.find(y=>y.id===src)?.label||x.name)}else{label.textContent=''}label.hidden=!src;form.elements.sourceId.value=src;show(false);toggle.focus()});
  const ticketToggle=form.querySelector('.plan-ticket-toggle'),ticketOptions=form.querySelector('#plan-ticket-options');

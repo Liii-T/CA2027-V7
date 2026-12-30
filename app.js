@@ -351,8 +351,8 @@
             </div>
             ${pending?attachmentStatus('tickets',t.id):''}
             ${t.offlineFile?`<div class="ticket-actions">
-              <button class="ticket-btn primary" onclick="V7.previewTicket('${escAttr(t.id)}')">預覽憑證</button>
               ${originalUrl ? `<a class="ticket-btn" href="${esc(originalUrl)}" target="_blank" rel="noopener noreferrer">開啟原檔</a>` : `<button class="ticket-btn" onclick="V7.openTicketOriginal('${escAttr(t.id)}')">開啟原檔</button>`}
+              <button class="ticket-btn primary" onclick="V7.previewTicket('${escAttr(t.id)}')">預覽憑證</button>
             </div>`:pending?'':`<div class="ticket-actions"><button class="ticket-btn primary" onclick="manageFiles('tickets','${escAttr(t.id)}')">＋ 補上附件</button></div>`}
           </article>`;
       }).join('')}</div>`;
@@ -436,13 +436,14 @@
       try { localStorage.setItem('ca2027.calendar',calendarExpanded?'month':'strip'); } catch {}
       button.closest('.cal-card').classList.toggle('is-compact',!calendarExpanded);
       button.setAttribute('aria-expanded',String(calendarExpanded));
+      button.querySelector('span').textContent=calendarExpanded?'收合月曆':'展開月曆';
       centerCalendarDay();
     }
     function selectCalendarDay(dayKey) {
       if (!cache.itinerary?.byKey[dayKey]) return;
       if (planDrag) finishPlanDrag(null,true);
       if (!guardPlanWrite()) return;
-      const keyboard=document.activeElement?.closest('.cal-cell,.day-stepper,.today-btn');
+      const keyboard=document.activeElement?.closest('.cal-cell,.today-btn');
       selectedDayKey = dayKey;
       renderItinerary();
       const board=document.querySelector('.day-board');
@@ -480,12 +481,6 @@
       if (!data.byKey[selectedDayKey]) selectedDayKey = data.days[0].dayKey;
 
       const calDates=[];const first=new Date(tripStart+'T00:00:00Z');const num=data.days.length;const lead=first.getUTCDay();const total=Math.ceil((lead+num)/7)*7;for(let i=0;i<total;i++){const d=new Date(first);d.setUTCDate(first.getUTCDate()+i-lead);const dayIndex=i-lead;calDates.push({d:(d.getUTCMonth()+1)+'/'+d.getUTCDate(),...(dayIndex>=0&&dayIndex<num?{key:data.days[dayIndex].dayKey}:{})});}
-      let legendHtml = '';
-      ['banff', 'calgary', 'yellowknife', 'vancouver', 'yvr_airport'].forEach(k => {
-        const st = REGION_STYLES[k];
-        legendHtml += `<span class="legend-item" style="background:${st.bg};color:${st.text};"><span class="legend-dot" style="background:${st.dot};"></span>${st.label}</span>`;
-      });
-
       let calGridHtml = '';
       calDates.forEach((cell,index) => {
         if (!cell.key) {
@@ -499,10 +494,13 @@
 
         calGridHtml += `
           <div class="cal-cell trip-day ${isSel ? 'selected' : ''}"
-               style="background:${st.bg};color:${st.text};--day-color:${st.dot}" aria-label="${cell.d} 週${'日一二三四五六'[index%7]} ${esc(info.display)}"
+               style="background:${st.bg};color:${st.text};" aria-label="${cell.d} 週${'日一二三四五六'[index%7]} ${esc(info.display)}"
                role="button" tabindex="0" aria-pressed="${isSel}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectCalendarDay('${cell.key}')}" onclick="selectCalendarDay('${cell.key}')">
-            <div class="cal-short-day" aria-hidden="true"><span>${'日一二三四五六'[index%7]}</span><strong>${cell.d}</strong></div>
-            <div class="cal-cell-top"><span>${cell.d}</span><span class="cal-day-num">${cell.key}</span></div>
+            <div class="cal-short-day" aria-hidden="true">
+              <span>${'日一二三四五六'[index%7]}</span><strong>${cell.d}</strong>
+              <span class="cal-destination">${esc(String(info.display||cell.key).replace(/➜/g,'→'))}</span>
+            </div>
+            <div class="cal-cell-top"><span>${cell.d}</span><span class="cal-day-num">${cell.key}</span><span class="cal-week-label" aria-hidden="true">週${'日一二三四五六'[index%7]}</span></div>
             <div class="cal-city">${esc(info.display)}</div>
             <div class="cal-count" aria-label="${planCnt} 項行程">${planCnt} 項</div>
           </div>`;
@@ -511,13 +509,12 @@
       document.getElementById('top-panel').innerHTML = `
         <section class="cal-card ${calendarExpanded?'':'is-compact'}"><div class="v7-clock" id="travel-clocks"></div>
           <div class="cal-top">
-            <h2 class="cal-title">
-              <span>2027 年 2–3 月</span>
-              <button type="button" class="month-toggle" aria-controls="trip-dates" aria-expanded="${calendarExpanded}" onclick="toggleCalendar(this)">
-                2027 年 2–3 月 <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 7 5 5 5-5"/></svg>
-              </button>
-            </h2><button class="mini-btn today-btn" onclick="goToday()">今天</button>
-            <div class="cal-legend">${legendHtml}</div>
+            <h2 class="cal-title">2027 年 2–3 月</h2>
+            <button type="button" class="month-toggle" aria-controls="trip-dates" aria-expanded="${calendarExpanded}" onclick="toggleCalendar(this)">
+              <span>${calendarExpanded?'收合月曆':'展開月曆'}</span>
+              <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 7 5 5 5-5"/></svg>
+            </button>
+            <button type="button" class="mini-btn today-btn" onclick="goToday()"><span>今天</span></button>
           </div>
           <div class="cal-weekdays"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
           <div class="cal-grid" id="trip-dates">${calGridHtml}</div>
@@ -527,15 +524,6 @@
       renderClocks();
       centerCalendarDay();
       const dayObj = data.byKey[selectedDayKey];
-      const dayIndex = data.days.indexOf(dayObj);
-      const dayStep = offset => {
-        const neighbor = data.days[dayIndex+offset], prev = offset < 0;
-        const label = prev?'前一天':'後一天';
-        if (!neighbor) return '<span></span>';
-        const shortDate = DAY_REGION_MAP[neighbor.dayKey]?.dateShort || neighbor.dayKey;
-        return `<button type="button" class="mini-btn" onclick="selectCalendarDay('${escAttr(neighbor.dayKey)}')" aria-label="${label} ${esc(shortDate)}">
-          ${prev?'‹ ':''}${label} <small>${esc(shortDate)}</small>${prev?'':' ›'}</button>`;
-      };
       const dayRegion = DAY_REGION_MAP[selectedDayKey] || { main: 'flight', match: [], display: '' };
       const dayStyle = REGION_STYLES[dayRegion.main] || REGION_STYLES.flight;
       const dayPlan = plannerMap[selectedDayKey] || [];
@@ -593,7 +581,6 @@
           ${dayObj.cost ? `<div class="day-extra-box" style="color:var(--text-sub);font-weight:600;">${esc(dayObj.cost)}</div>` : ''}
 
           <button class="add-main-cta" onclick="openAddSheet('早')">＋ 新增 ${esc(dayObj.dayKey)} 行程</button>
-          ${data.days.length>1?`<nav class="day-stepper" aria-label="切換日期">${dayStep(-1)}${dayStep(1)}</nav>`:''}
         </section>`;
     }
 
@@ -832,6 +819,7 @@
         list.forEach(item => {
           const hasImg = item.images.length > 0;
           const catSt = item.category ? getCatStyle(item.category) : null;
+          const scheduled = scheduledDays(item.id);
           html += `
             <article class="card trip-list-card swipe-card ${item.checked ? 'is-checked' : 'is-unchecked'} ${hasImg ? 'has-gallery' : ''}" data-swipe-kind="${currentTab}" data-record-id="${esc(item.id)}">
               ${cardSwipeActions(currentTab,item.id,item.name)}<div class="swipe-content trip-list-surface">
@@ -839,9 +827,10 @@
               <div class="trip-list-main">
                 ${hasImg ? `<button type="button" class="thumb-wrap trip-photo-trigger" aria-label="查看${esc(item.name)}的照片" onclick="openTripPhotos('${currentTab}','${escAttr(item.id)}',0,this)"><img class="thumb" src="${esc(item.images[0])}" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none';this.parentElement.classList.add('thumb-missing')">${item.images.length > 1 ? `<span class="thumb-badge">${item.images.length} 張</span>` : ''}${tripCardReactions(item.id)}</button>` : `<div class="thumb-wrap thumb-missing"><span>${currentTab==='food'?'🍽️':currentTab==='hotel'?'🏠':'✧'}</span>${tripCardReactions(item.id)}</div>`}
                 <div class="card-content trip-detail-trigger" role="button" tabindex="0" aria-label="查看${esc(item.name)}的詳細資訊" onclick="openTripLightbox(${item.idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openTripLightbox(${item.idx})}">
+                  ${scheduled?`<div class="scheduled-label">已排 ${esc(scheduled)}</div>`:''}
                   <div class="tags">${item.category ? `<span class="tag" style="background:${catSt.bg};color:${catSt.text};">${esc(item.category)}</span>` : ''}${item.nights ? `<span class="tag tag-night">${esc(item.nights)} 晚</span>` : ''}</div>
                   <h3 class="card-title">${esc(item.name)}</h3>
-                  <div class="trip-preview-meta">${esc(item.time || item.address || item.feature || '')}</div>${scheduledDays(item.id)?`<div class="scheduled-label">已排 ${esc(scheduledDays(item.id))}</div>`:''}
+                  <div class="trip-preview-meta">${esc(item.time || item.address || item.feature || '')}</div>
                   <div class="trip-card-bottom"><div class="trip-inline-price">${buildPriceHtml(item)}</div></div>
                 </div>
               </div>
@@ -1000,3 +989,22 @@ function updateFilterEdges(){
 filterBar.addEventListener('scroll',e=>{if(e.target.matches('.filter-row'))filterEdges(e.target)},true);
 new MutationObserver(updateFilterEdges).observe(filterBar,{childList:true,subtree:true});
 window.addEventListener('resize',updateFilterEdges);
+
+/* Keep the calendar and navigation responsive to text-only zoom. */
+(() => {
+  const probe = document.createElement('span');
+  probe.className = 'ca-font-probe';
+  probe.setAttribute('aria-hidden', 'true');
+  probe.textContent = 'M';
+  document.body.append(probe);
+  const root = document.documentElement;
+  const measure = () => {
+    const size = Math.max(probe.getBoundingClientRect().height, parseFloat(getComputedStyle(probe).fontSize));
+    root.classList.toggle('large-type', size >= 20);
+    root.classList.toggle('xl-type', size >= 26.4);
+    centerCalendarDay();
+  };
+  measure();
+  if (window.ResizeObserver) new ResizeObserver(measure).observe(probe);
+  else window.addEventListener('resize', measure);
+})();
