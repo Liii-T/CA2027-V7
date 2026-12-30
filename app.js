@@ -771,6 +771,20 @@
       return `${parts[1].padStart(2,'0')}/${parts[2].padStart(2,'0')}${parts[3]?` ${parts[3].padStart(2,'0')}:${parts[4]}`:''}`;
     }
 
+    function wardrobeUploadStatus(item, upload) {
+      const labels = {waiting:'照片待上傳', uploading:'照片上傳中', retry:'照片等待重試', failed:'照片上傳失敗'};
+      const canRetry = upload.state === 'retry' || upload.state === 'failed';
+      const canCancel = upload.state === 'failed' && upload.canCancel === true;
+      const detail = canRetry && upload.message ? `<small>${esc(upload.message)}</small>` : '';
+      return `<div class="w-upload-status" data-upload-state="${esc(upload.state)}">
+        <span role="status">${labels[upload.state] || labels.waiting}${detail}</span>
+        ${canRetry ? `<div class="w-upload-actions">
+          <button type="button" class="w-upload-retry" aria-label="重試上傳${esc(item.name)}的照片" onclick="V7.retryWardrobePhoto('${escAttr(item.id)}')">重試</button>
+          ${canCancel ? `<button type="button" class="w-upload-cancel" aria-label="取消上傳${esc(item.name)}的照片" onclick="V7.cancelWardrobePhoto('${escAttr(item.id)}')">取消上傳</button>` : ''}
+        </div>` : ''}
+      </div>`;
+    }
+
     function renderWardrobe() {
       const items = cache.wardrobe || [];
       document.getElementById('top-panel').innerHTML = '<div class="wardrobe-heading"><h2>共享衣櫥</h2><button type="button" class="upload-cta" onclick="openUploadModal()">＋ 上傳我的衣服</button></div>';
@@ -797,17 +811,18 @@
         const catSt = getCatStyle(item.category);
         const isOwner = item.owner === currentUser;
         const isBorrowed = (item.borrowers || []).includes(currentUser);
-        const hasImg = typeof item.image === 'string' && (/^https:\/\/[^\s<>"']+$/.test(item.image) || /^data:image\/(?:svg\+xml|png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(item.image));
+        const pending = isOwner ? V7.wardrobePhoto(item.id) : null;
+        const photo = tripPhotoSources('wardrobe',item)[0];
         const borrowersHtml = (item.borrowers && item.borrowers.length) ? `<span>一起穿：</span>` + item.borrowers.map(b => `<span class="borrower-tag">${esc(b)}</span>`).join('') : `<span>目前還沒人登記一起穿</span>`;
         const footerHtml = isOwner
-          ? `<span class="w-mine-tag">👑 ${esc(currentUser)} 帶的</span>`
+          ? pending ? wardrobeUploadStatus(item,pending) : `<span class="w-mine-tag">👑 ${esc(currentUser)} 帶的</span>`
           : `<button class="select-btn full ${isBorrowed ? 'checked' : ''}" onclick="onToggleWear('${escAttr(item.id)}')">${isBorrowed ? '✓ 我也要穿（已登記）' : '🤝 我要一起穿'}</button>`;
         return `
           <article class="w-card" data-record-id="${esc(item.id)}">
-            ${hasImg || item.fileId ? `<button type="button" class="w-photo-trigger" aria-label="查看${esc(item.name)}的照片" onclick="openWardrobeLightbox('${escAttr(item.id)}',this)"></button>` : ''}
+            ${photo || item.fileId ? `<button type="button" class="w-photo-trigger" aria-label="查看${esc(item.name)}的照片" onclick="openWardrobeLightbox('${escAttr(item.id)}',this)"></button>` : ''}
             ${isOwner ? `<div class="w-card-menu">${cardMenuButton('wardrobe',item.id,item.name)}</div>` : ''}
             <div class="w-photo-box">
-              ${hasImg ? `<img class="w-photo" src="${esc(item.image)}" alt="${esc(item.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><div class="w-photo-empty" style="display:none" aria-label="照片暫時無法載入">🧥</div>` : `<div class="w-photo-empty">🧥</div>`}
+              ${photo ? `<img class="w-photo" src="${esc(photo)}" alt="${esc(item.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><div class="w-photo-empty" style="display:none" aria-label="照片暫時無法載入">🧥</div>` : `<div class="w-photo-empty">🧥</div>`}
               <span class="w-owner-badge">${esc(item.owner)} 帶的</span>
             </div>
             <div class="w-body">

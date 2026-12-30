@@ -37,6 +37,8 @@ const V7=(()=>{
  let retrySourceBaseline=null;
  let verifyPending=false;
  let pendingUpload=null,detailSerial=0,fileCacheEpoch=0;
+ let activeWardrobePhoto=null;
+ const wardrobePreviews=new Map();
  let gateRefresh=null,loginCandidate=null;
  let activeUploads=0,pageUpdateTask=null,pageUpdatePaused=false,pageUpdateSerial=0;
  const previewFiles=new Map(),fileReads=new Map(),fileLinks=new Map();
@@ -115,7 +117,8 @@ const V7=(()=>{
   const due=retryAt>now?retryAt-now:
    runnable()>=0||lastError||refreshPending?0:
    Math.max(0,Math.max(lastSync,lastSyncAttempt)+syncInterval(now)-now);
-  const wait=delay??(viewsPending?Math.min(RETRY_SYNC,due):due);
+  const photoDue=queue.reduce((ms,op,i)=>op.photoRetryAt>now&&!blocked.has(op.opId)&&priorDependency(i)<0?Math.min(ms,op.photoRetryAt-now):ms,Infinity);
+  const wait=delay??Math.min(viewsPending?RETRY_SYNC:Infinity,due,photoDue);
   autoSyncTimer=setTimeout(autoSyncTick,wait);
  }
  async function autoSyncTick(){
@@ -224,6 +227,26 @@ const V7=(()=>{
  function nextDependency(index){
   return queue.findIndex((other,j)=>j>index&&related(other,queue[index]));
  }
+ function relatedBeyondPhoto(index,op=queue[index]){
+  return queue.some((other,j)=>j>index&&related(other,op)&&
+   !(other.photo&&op.edits[0].kind==='wardrobe'&&other.edits[0].id===op.edits[0].id));
+ }
+ // No later edit to this garment can have been sent yet. Release just the
+ // revision reserved for the cancelled photo, preserving renames and deletes.
+ function withoutPhoto(op){
+  const id=op.edits[0].id,index=queue.indexOf(op);
+  return queue.map((other,i)=>{
+   if(i<=index||!other.edits.some(e=>e.kind==='wardrobe'&&e.id===id))return other;
+   return {...other,edits:other.edits.map(e=>e.kind==='wardrobe'&&e.id===id?{...e,baseRev:e.baseRev-1}:e)};
+  }).filter(other=>other!==op);
+ }
+ function skipReplacedPhoto(op){
+  if(!op?.photo||op.uncertain||blocked.has(op.opId))return;
+  const index=queue.indexOf(op),id=op.edits[0].id;
+  if(index>=0&&queue.some((other,i)=>i>index&&other.edits.some(e=>e.kind==='wardrobe'&&e.id===id&&(other.photo||e.remove)))){
+   queue=withoutPhoto(op);project();
+  }
+ }
  function project(){
   projected=base;conflict='';conflictIndex=-1;blocked.clear();
   for(const [i,op] of queue.entries()){
@@ -242,7 +265,7 @@ const V7=(()=>{
  }
  function runnable(target='',includeFailed=false,attempted=new Set()){
   return queue.findIndex((op,i)=> (!target||target===op.opId)&&$('v7-editor-form').dataset.repair!==op.opId&&!attempted.has(op.opId)&&
-   (includeFailed||!op.failure)&&!blocked.has(op.opId)&&priorDependency(i)<0);
+   (includeFailed||!op.failure&&!(op.photoRetryAt>Date.now()))&&!blocked.has(op.opId)&&priorDependency(i)<0);
  }
  function pendingTitle(op){
   const e=op.edits[0],row=M.get(projected,e.kind,e.id)||M.get(base,e.kind,e.id);
@@ -255,14 +278,15 @@ const V7=(()=>{
   const detail=message.replace(/^\[(\w+)\]/,(_,key)=>'欄位「'+(queueLabels[key]||key)+'」');
   const fields=Object.keys(e.patch||{}).map(f=>queueLabels[f]||f);
   const action=e.remove?'刪除':!e.baseRev?'新增':'修改';
-  const description=action+(e.baseRev&&fields.length?' · '+fields.slice(0,5).join('、')+(fields.length>5?'…':''):'');
+  const description=op.photo?'上傳衣物照片':action+(e.baseRev&&fields.length?' · '+fields.slice(0,5).join('、')+(fields.length>5?'…':''):'');
   const control=(key,text)=>`<button class="mini-btn" data-settings-key="${key}-${H(op.opId)}" data-op="${H(op.opId)}" onclick="V7.pendingAction(this.dataset.op,'${key}')">${text}</button>`;
-  const editable=op.edits.length===1&&e.patch&&repairEditors()[e.kind]&&!blocked.has(op.opId)&&wait<0&&next<0&&!op.uncertain;
+  const editable=!op.photo&&op.edits.length===1&&e.patch&&repairEditors()[e.kind]&&!blocked.has(op.opId)&&wait<0&&!relatedBeyondPhoto(i)&&!op.uncertain;
+  const canDiscard=next<0||op.photo&&!blocked.has(op.opId);
   return `<div class="v7-set-row pending-row"><span><b>${i+1}. ${H(pendingTitle(op))}</b><small>${H(description)}</small>
    ${message?'<small class="v7-error">'+H(detail)+'</small>':''}
    ${wait>=0?'<small>先處理第 '+(wait+1)+' 筆關聯修改</small>':''}
-   ${next>=0?'<small>第 '+(next+1)+' 筆與此項相關，請先處理後續修改再撤銷</small>':''}</span>
-   <div class="pending-actions">${wait<0?control('retry','重試'):''}${editable?control('edit','編輯'):''}${next<0&&!op.uncertain?control('discard','撤銷'):''}</div></div>`;
+   ${!canDiscard?'<small>第 '+(next+1)+' 筆與此項相關，請先處理後續修改再撤銷</small>':''}</span>
+   <div class="pending-actions">${wait<0?control('retry','重試'):''}${editable?control('edit','編輯'):''}${canDiscard&&!op.uncertain?control('discard','撤銷'):''}</div></div>`;
  }
  function validReplacement(list){
   let state=base;
@@ -280,16 +304,16 @@ const V7=(()=>{
    return sync(true,false,id);
   }
   if(op.uncertain){notice('請先重試以核對雲端結果');return}
-  if(nextDependency(index)>=0){notice('請先處理後續關聯修改');return}
+  if(action==='edit'?relatedBeyondPhoto(index):nextDependency(index)>=0&&(!op.photo||blocked.has(id))){notice('請先處理後續關聯修改');return}
   if(action==='discard'){
-   if(!confirm('撤銷「'+pendingTitle(op)+'」的本機待同步操作？'))return;
-   const rest=queue.filter(x=>x!==op);
+   if(!confirm(op.photo?'取消這張照片的上傳？衣物資料會保留。':'撤銷「'+pendingTitle(op)+'」的本機待同步操作？'))return;
+   const rest=op.photo&&!blocked.has(id)?withoutPhoto(op):queue.filter(x=>x!==op);
    try{validReplacement(rest)}catch(e){notice('仍有關聯修改，無法撤銷：'+e.message);return}
    if(!await replaceQueue(rest))return;
-   updateViews();renderSettings();notice('已撤銷指定的本機操作');scheduleAutoSync();return;
+   updateViews();renderSettings();notice(op.photo?'已取消照片上傳，衣物已保留':'已撤銷指定的本機操作');scheduleAutoSync();return;
   }
   const e=op.edits[0],open=repairEditors()[e.kind];
-  if(action!=='edit'||!open||!e.patch||op.edits.length!==1||blocked.has(id)||priorDependency(index)>=0)return;
+  if(action!=='edit'||op.photo||!open||!e.patch||op.edits.length!==1||blocked.has(id)||priorDependency(index)>=0)return;
   closeSettings();open(e.id);
   const form=$('v7-editor-form');
   if(!$('v7-editor').classList.contains('open'))return;
@@ -301,13 +325,13 @@ const V7=(()=>{
  async function repairPending(id,edits){
   if(syncing)throw Error('同步中，請稍後再儲存');
   const index=queue.findIndex(x=>x.opId===id),op=queue[index],e=op?.edits[0],change=edits[0];
-  if(!op||op.uncertain||blocked.has(id)||priorDependency(index)>=0||nextDependency(index)>=0||
+  if(!op||op.photo||op.uncertain||blocked.has(id)||priorDependency(index)>=0||relatedBeyondPhoto(index)||
    edits.length!==1||!change.patch||change.kind!==e.kind||change.id!==e.id||M.get(projected,e.kind,e.id)?.rev!==change.baseRev)
    throw Error('待同步狀態已變更，請關閉後重新確認');
   const edit={...e,patch:{...e.patch,...change.patch}};
   const updated={opId:'op-'+uid(),edits:[edit],original:originalFields([edit],base),localTime:Date.now()};
   const list=queue.slice();list[index]=updated;
-  if(list.some((x,j)=>j!==index&&related(x,updated)))throw Error('請先處理其他關聯修改');
+  if(relatedBeyondPhoto(index,updated)||list.some((x,j)=>j<index&&related(x,updated)))throw Error('請先處理其他關聯修改');
   validReplacement(list);
   if(!await replaceQueue(list))throw Error('無法儲存修改，原本項目仍保留');
   updateViews();notice(CAApi.online?'已更新，正在重試':'已更新本機待同步項目');
@@ -337,8 +361,10 @@ const V7=(()=>{
   const events=(d.events||[]).filter(memberActivity);
   if(base&&events.some(e=>e.seq>base.seq&&e.actor!==session.member.id&&e.time>Date.now()-NORMAL_SYNC))lastPeerEdit=Date.now();
   const accepted=new Set(events.filter(e=>e.actor===session.member.id).map(e=>e.opId));
-  queue=queue.filter(op=>!accepted.has(op.opId));
   base=M.merge(base,{...d,events});
+  // A timed-out upload may have committed even if its event has fallen out
+  // of the activity window. Its unique file ID also proves the attachment.
+  queue=queue.filter(op=>!accepted.has(op.opId)&&!(op.photo&&M.get(base,'wardrobe',op.edits[0].id)?.fileId===op.photo.fileId));
   project();
   recordFreshness(d,fallbackTime);
  }
@@ -365,7 +391,7 @@ const V7=(()=>{
   if(document.hidden||interactionActive()){viewsPending=true;status();scheduleAutoSync();return}
   viewsPending=false;
   if(metadataPending){renderMemberPills();metadataPending=false}
-  refreshModelViews();status();
+  refreshModelViews();pruneWardrobePreviews();status();
   if($('v7-settings').classList.contains('open'))renderSettings();
  }
  function cancelPageUpdate(){
@@ -471,7 +497,7 @@ const V7=(()=>{
   if(!document.querySelector('.modal-backdrop.open'))document.body.style.overflow='';
   if(wasInFront&&isMember())document.querySelector(settingsReturnSelector)?.focus({preventScroll:true});
  }
- async function resetPrivate(revoke=true,recovery=false){clearLoginCandidate();if(localSave)await localSave;if(!ownsPage())return;const old=session,pending=queue.length?{member:old?.member.id,queue:M.clone(queue)}:null;++epoch;syncPromise=null;syncing=false;retrySourceBaseline=null;stopAutoSync();lastSyncAttempt=0;viewsPending=false;metadataPending=false;pendingUpload=null;session=null;base=null;projected=null;meta=null;itinerary=null;queue=[];conflict='';seen=0;files.clear();previewFiles.clear();fileReads.clear();fileLinks.clear();fileCacheEpoch++;lastSync=0;lastError='';lastErrorCode='';busyRetries=0;retryAt=0;refreshPending=false;lastSyncNotice='';lastSyncNoticeAt=0;closeDetail();closeSettings();v7ClearViews();MEMBERS=[];MEMBER_AVATARS={};DAY_REGION_MAP={};tripStart='';currentUser='';setAccess('locked');await persistTail.catch(()=>{});if(!ownsPage())return;await privateWrite(()=>clearPrivateState(recovery&&pending?pending:null));if(old&&revoke&&CAApi.online)try{await CAApi.request('logout',{},old)}catch(_){} }
+ async function resetPrivate(revoke=true,recovery=false){clearLoginCandidate();if(localSave)await localSave;if(!ownsPage())return;pruneWardrobePreviews(true);const old=session,pending=queue.length?{member:old?.member.id,queue:queue.slice()}:null;++epoch;syncPromise=null;syncing=false;retrySourceBaseline=null;stopAutoSync();lastSyncAttempt=0;viewsPending=false;metadataPending=false;pendingUpload=null;session=null;base=null;projected=null;meta=null;itinerary=null;queue=[];conflict='';seen=0;files.clear();previewFiles.clear();fileReads.clear();fileLinks.clear();fileCacheEpoch++;lastSync=0;lastError='';lastErrorCode='';busyRetries=0;retryAt=0;refreshPending=false;lastSyncNotice='';lastSyncNoticeAt=0;closeDetail();closeSettings();v7ClearViews();MEMBERS=[];MEMBER_AVATARS={};DAY_REGION_MAP={};tripStart='';currentUser='';setAccess('locked');await persistTail.catch(()=>{});if(!ownsPage())return;await privateWrite(()=>clearPrivateState(recovery&&pending?pending:null));if(old&&revoke&&CAApi.online)try{await CAApi.request('logout',{},old)}catch(_){} }
  async function leave(){if(!ownsPage()||busy)return;if(queue.length){notice('有待同步變更，請先同步或在待同步管理中明確撤銷。');return}if(session&&!CAApi.online){notice('請連線後登出，才能撤銷伺服器登入憑證。');return}if(session&&!confirm('切換身分會清除私人離線資料，雲端資料不受影響。'))return;setBusy(true);try{await resetPrivate();renderGate()}finally{setBusy(false)}}
  async function enterGuest(){if(!ownsPage()||busy||session||access()!=='locked')return;const held=await CAStore.get('private:recovery');if(queue.length||held?.queue?.length){notice('請先處理待同步資料，再切換訪客。');return}setBusy(true);try{await resetPrivate();let p;try{p=await CAApi.request('public');await CAStore.put('public:content',p)}catch(e){if(!['OFFLINE','TRANSPORT'].includes(e.code))throw e;p=await CAStore.get('public:content');if(!p)throw e}setAccess('guest');$('v7-public-content').innerHTML=(p.items||[]).map(it=>`<article class="v7-public-card"><span class="tag">${H(it.category)}</span><h3>${H(it.title)}</h3><p>${H(it.description)}</p></article>`).join('')||'<div class="state-box">尚無公開旅遊資料。</div>'}catch(e){renderGate();notice(e.message)}finally{setBusy(false)}}
  function backToGate(){$('v7-public-content').replaceChildren();renderGate();if(CAApi.online)refreshGate()}
@@ -548,16 +574,33 @@ const V7=(()=>{
      // Record a possible send before issuing the HTTP request. A lost reply
      // must be reconciled under the same operation ID, never edited/reissued.
      const previousUncertain=op.uncertain;
+     if(op.photo){
+      activeWardrobePhoto=op;
+      if(currentTab==='wardrobe')updateViews();
+      try{
+       if(!op.photo.ready)await prepareQueuedPhoto(op);
+      }catch(error){
+       if(run!==epoch||!ownsPage())return;
+       activeWardrobePhoto=null;
+       op.failure='無法讀取衣物照片，請取消後重新選擇 JPG、PNG 或 WebP 圖片。';
+       if(localSave)await localSave;
+       if(run!==epoch||!ownsPage())return;
+       skipReplacedPhoto(op);
+       attempted.add(op.opId);await persist();continue;
+      }
+      if(run!==epoch||!isMember())return;
+     }
      op.uncertain=true;
      try{await persist()}catch(err){op.uncertain=previousUncertain;throw err}
      if(run!==epoch||!ownsPage())return;
      try{
-      const {original,failure,uncertain,...payload}=op;
-      const r=await CAApi.request('mutate',{since:base.seq,op:payload},session);
+      const {original,failure,uncertain,photo,photoRetryAt,...payload}=op;
+      const r=photo?await sendWardrobePhoto(op,run):await CAApi.request('mutate',{since:base.seq,op:payload},session);
       if(localSave)await localSave;
       if(run!==epoch||!ownsPage())return;
       validateDelta(r);
-      const confirmed=op.edits.every(e=>r.records[e.kind]?.[e.id]?.rev>e.baseRev);
+      const confirmed=op.edits.every(e=>r.records[e.kind]?.[e.id]?.rev>e.baseRev)&&
+       (!photo||r.records.wardrobe?.[op.edits[0].id]?.fileId===photo.fileId);
       if(!confirmed)throw apiError('INVALID_SYNC','尚未確認寫入結果，將先核對雲端再補傳，請勿重複新增');
       merge(r);
       if(queue.some(x=>x.opId===op.opId)){queue=queue.filter(x=>x.opId!==op.opId);project()}
@@ -566,6 +609,21 @@ const V7=(()=>{
       if(run!==epoch||!ownsPage())return;
       if(localSave)await localSave;
       if(run!==epoch||!ownsPage())return;
+      if(op.photo&&e.code!=='UNAUTHORIZED'&&e.code!=='CONFLICT'&&e.name!=='QuotaExceededError'){
+       // A slow or rejected photo must not stall writes to unrelated records.
+       // Reuse the saved JPEG and both IDs even if only the reply was lost.
+       const temporary=['BUSY','TIMEOUT','TRANSPORT','OFFLINE','INVALID_SYNC','SERVER_ERROR','SHEET_WRITE_FAILED'].includes(e.code);
+       if(temporary){
+        delete op.failure;
+        op.photoRetryAt=Date.now()+ACTIVE_SYNC;
+        if(e.code==='BUSY'&&!previousUncertain)delete op.uncertain;
+       }else{
+        delete op.uncertain;delete op.photoRetryAt;
+        op.failure=String(e.message||'照片上傳失敗，請稍後重試').slice(0,240);
+       }
+       skipReplacedPhoto(op);
+       attempted.add(op.opId);await persist();continue;
+      }
       const rejected=['SHEET_CONFLICT','SHEET_WRITE_FAILED','VALIDATION','NOT_FOUND','FORMULA_CONFLICT'].includes(e.code);
       if(rejected||e.code==='CONFLICT'||(e.code==='BUSY'&&!previousUncertain))delete op.uncertain;
       else verifyPending=true;
@@ -588,6 +646,11 @@ const V7=(()=>{
        attempted.add(op.opId);await persist();continue;
       }
       throw e;
+     }finally{
+      if(activeWardrobePhoto===op){
+       activeWardrobePhoto=null;
+       if(run===epoch&&isMember()&&currentTab==='wardrobe')updateViews();
+      }
      }
     }
     lastError='';lastErrorCode='';
@@ -605,7 +668,7 @@ const V7=(()=>{
     const changed=lastError!==message;lastError=message;
     if(userRequested||changed&&!['BUSY','TRANSPORT','TIMEOUT','OFFLINE'].includes(lastErrorCode))syncNotice(lastError);
    }finally{
-    if(run===epoch&&ownsPage()){syncing=false;syncPromise=null;status();if(isMember())updateViews();scheduleAutoSync()}
+    if(run===epoch&&ownsPage()){activeWardrobePhoto=null;syncing=false;syncPromise=null;status();if(isMember())updateViews();scheduleAutoSync()}
    }
   })();
   return syncPromise;
@@ -619,10 +682,69 @@ const V7=(()=>{
    reversibleDelete=null;updateViews();notice('已復原本機刪除');
   }
  }
- async function submit(edits){
+ // The same IndexedDB transaction accepts the garment and its pending photo.
+ // Only the small revision placeholder enters the model. Image bytes stay local
+ // until the sync worker uses the dedicated upload endpoint.
+ async function saveWardrobe(change,file){
+  if(!file?.size){
+   if(change.baseRev&&!Object.keys(change.patch).length&&!$('v7-editor-form').dataset.repair)return true;
+   return submit([change]);
+  }
+  if(file.size>8*1048576||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('請選擇 8 MB 以下的 JPG、PNG 或 WebP 圖片。');
+  if(totalBytes()+file.size>LIMIT)throw Error('本機空間不足，請清理離線附件或等待其他照片完成上傳。');
+  // WebKit can reject Blob/File values in IndexedDB even when normal writes
+  // work. Store a structured-cloneable ArrayBuffer, never a base64 string.
+  const run=epoch,buffer=await file.arrayBuffer();
+  if(run!==epoch||!isMember())throw Error('身分已切換，請重新選擇照片');
+  if(buffer.byteLength!==file.size)throw Error('無法完整讀取照片，請重新選擇。');
+  return submit([change],{buffer,type:file.type,name:file.name});
+ }
+ function photoFor(id){
+  if(!isMember()||M.get(projected,'wardrobe',id)?.owner!==actor())return null;
+  for(let i=queue.length-1;i>=0;i--){
+   const op=queue[i];
+   if(op.photo&&op.edits[0].id===id&&op.photo.owner===actor())return op;
+  }
+  return null;
+ }
+ function wardrobePhoto(id){
+  const op=photoFor(id);
+  if(!op)return null;
+  let url=wardrobePreviews.get(op.opId);
+  if(!url&&op.photo.buffer instanceof ArrayBuffer){
+   url=URL.createObjectURL(new Blob([op.photo.buffer],{type:op.photo.type}));
+   wardrobePreviews.set(op.opId,url);
+  }
+  const state=op===activeWardrobePhoto?'uploading':op.failure||blocked.has(op.opId)?'failed':op.uncertain||op.photoRetryAt?'retry':'waiting';
+  return {url:url||'',state,message:op.failure||blocked.get(op.opId)||'',canCancel:!op.uncertain&&!blocked.has(op.opId)};
+ }
+ function pruneWardrobePreviews(all=false){
+  for(const [key,url] of wardrobePreviews){
+   if(!all&&queue.some(op=>op.opId===key))continue;
+   URL.revokeObjectURL(url);wardrobePreviews.delete(key);
+  }
+  if(all)activeWardrobePhoto=null;
+ }
+ function retryWardrobePhoto(id){
+  const op=photoFor(id);
+  if(!op||op===activeWardrobePhoto)return;
+  if(!CAApi.online){notice('恢復連線後再試，照片仍保留在本機');return}
+  if(blocked.has(op.opId)||priorDependency(queue.indexOf(op))>=0){
+   notice('請先在設定中確認這件衣物的待同步修改');return;
+  }
+  if(syncing||busy){notice('正在同步，完成後可再試');return}
+  return pendingAction(op.opId,'retry');
+ }
+ function cancelWardrobePhoto(id){
+  const op=photoFor(id);
+  if(!op||op===activeWardrobePhoto)return;
+  return pendingAction(op.opId,'discard');
+ }
+ async function submit(edits,photoFile=null){
   if(!isMember())throw Error('請先登入');
   if(busy)throw Error('上一筆操作仍在儲存，請稍後再試');
   const repair=$('v7-editor-form').dataset.repair;
+  if(repair&&photoFile)throw Error('請先儲存待同步修改，再選擇照片');
   if(repair)return repairPending(repair,edits);
   if(conflict&&queue.some(op=>blocked.has(op.opId)&&related(op,{edits})))throw Error('請先處理這筆資料的同步衝突');
   if(!CAStore.durable&&!CAApi.demo)throw Error('此裝置無法保存待同步資料，請確認瀏覽器儲存權限後再試');
@@ -632,15 +754,34 @@ const V7=(()=>{
    const same=row=>['date','title','currency','amount','payer'].every(k=>row[k]===edit.patch[k]);
    if(M.active(projected,'expenses').some(same)&&!confirm('同一天已有相同付款人、項目、幣別與金額的消費。仍要新增另一筆嗎？'))throw Error('已取消新增，原有消費已保留');
   }
-  const op={opId:'op-'+uid(),edits,original:originalFields(edits,projected),localTime:Date.now()},next=M.apply(projected,op,actor(),op.localTime);
+  const op={opId:'op-'+uid(),edits,original:originalFields(edits,projected),localTime:Date.now()};
+  const previous=queue,additions=[];
+  let next=projected;
+  if(!photoFile||!edits[0].baseRev||Object.keys(edits[0].patch).length){
+   next=M.apply(next,op,actor(),op.localTime);additions.push(op);
+  }
+  if(photoFile){
+   const change=edits[0],row=M.get(next,'wardrobe',change.id);
+   if(change.kind!=='wardrobe'||!row||row.deleted||row.owner!==actor())throw Error('只能上傳自己的衣物照片');
+   if(!additions.length&&change.baseRev!==row.rev)throw Error('衣物已更新，請重新確認後再上傳。');
+   // Project the one revision the server will add to this garment. Later
+   // renames or deletes can now queue against exactly that revision.
+   const uploadOp={opId:'upload-'+uid(),localTime:Date.now(),edits:[{kind:'wardrobe',id:row.id,baseRev:row.rev,patch:{}}],
+    photo:{...photoFile,owner:actor(),fileId:'file-'+uid()}};
+   next=M.apply(next,uploadOp,actor(),uploadOp.localTime);additions.push(uploadOp);
+  }
   let releaseLocal;localSave=new Promise(resolve=>releaseLocal=resolve);
-  setBusy(true);queue.push(op);projected=next;
+  setBusy(true);queue=queue.concat(additions);projected=next;
+  if(photoFile||edits.some(e=>e.kind==='wardrobe'&&e.remove)){
+   for(const earlier of previous)if(earlier.photo&&earlier!==activeWardrobePhoto)skipReplacedPhoto(earlier);
+  }
   try{await persist(true)}
-  catch(e){queue=queue.filter(item=>item.opId!==op.opId);project();try{await persist(true)}catch(_){}throw Error(e.name==='QuotaExceededError'?'本機空間不足，請先清理離線附件再儲存。此次修改未送出':'本機儲存失敗，未接受此次修改')}
+  catch(e){queue=previous;project();try{await persist(true)}catch(_){}throw Error(e.name==='QuotaExceededError'?'本機空間不足，請先清理離線附件再儲存。此次修改未送出':'本機儲存失敗，未接受此次修改')}
   finally{localSave=null;releaseLocal();setBusy(false)}
   updateViews();
   reversibleDelete=!CAApi.online&&edits.length===1&&edits[0].remove?op:null;
   if(reversibleDelete)showToast('已在本機刪除 · 待同步',()=>undoLocalDelete(op));
+  else if(photoFile)notice(CAApi.online?'衣物已儲存，照片將在背景上傳':'衣物與照片已存到本機，連線後自動上傳');
   else notice(CAApi.demo?'已保存本機示意資料':CAApi.online?'已儲存，正在背景同步':'已保存本機 · 待同步');
   if(CAApi.online)void sync(true,true);
   return true;
@@ -671,6 +812,7 @@ const V7=(()=>{
   if(!CAApi.online||op.uncertain||priorDependency(index)>=0){notice('請先連線核對前面的關聯操作');return}
   if(!confirm('確認以本機修改覆寫「'+pendingTitle(op)+'」的相關欄位？'))return;
   const rebased={edits:op.edits.map(e=>({...e,baseRev:M.get(base,e.kind,e.id)?.rev||0})),opId:'op-'+uid(),localTime:Date.now()};
+  if(op.photo)rebased.photo=op.photo;
   const list=queue.slice();list[index]=rebased;
   try{validReplacement(list);if(!await replaceQueue(list))return}catch(e){notice(e.message);return}
   updateViews();await sync(true,true,rebased.opId);renderSettings();
@@ -686,7 +828,7 @@ const V7=(()=>{
   for(const [id,file]of previewFiles)if(!currentFile(id,file))previewFiles.delete(id);
   for(const [id,file]of fileLinks)if(!currentFile(id,file))fileLinks.delete(id);
  }
- function totalBytes(){return bytes({base,queue,meta,itinerary})+[...files.values()].reduce((s,f)=>s+f.blob.size,0)}
+ function totalBytes(){return bytes({base,queue,meta,itinerary})+queue.reduce((n,op)=>n+(op.photo?.buffer?.byteLength||0),0)+[...files.values()].reduce((s,f)=>s+f.blob.size,0)}
  function validBlob(info,blob){
   return blob instanceof Blob&&blob.size>0&&blob.size<=8*1048576&&
    ['application/pdf','image/jpeg','image/png','image/webp'].includes(blob.type)&&
@@ -786,7 +928,28 @@ const V7=(()=>{
   }
  }
  function previewTicket(id){const r=M.get(projected,'tickets',id);if(r?.fileId)previewFile(r.fileId,r.title);else notice('尚未附檔')}
- async function prepareWardrobe(file){const url=URL.createObjectURL(file);try{const im=new Image();im.src=url;await im.decode();const draw=(max,quality)=>{const scale=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*scale));c.height=Math.max(1,Math.round(im.height*scale));const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(im,0,0,c.width,c.height);return c.toDataURL('image/jpeg',quality)};let thumbnail=draw(256,.72);if(thumbnail.length>42000)thumbnail=draw(192,.58);if(thumbnail.length>42000)thumbnail='';const raw=draw(1600,.83);const arr=Uint8Array.from(atob(raw.split(',')[1]),x=>x.charCodeAt(0));return {file:new File([arr],file.name.replace(/\.[^.]+$/,'')+'.jpg',{type:'image/jpeg'}),thumbnail}}finally{URL.revokeObjectURL(url)}}
+ async function prepareWardrobe(file){
+  const url=URL.createObjectURL(file);
+  try{
+   const im=new Image();
+   im.src=url;await im.decode();
+   const draw=max=>{
+    const scale=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(im.width*scale));
+    c.height=Math.max(1,Math.round(im.height*scale));
+    const ctx=c.getContext('2d');
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
+    ctx.drawImage(im,0,0,c.width,c.height);
+    return c;
+   };
+   let thumbnail=draw(256).toDataURL('image/jpeg',.72);
+   if(thumbnail.length>42000)thumbnail=draw(192).toDataURL('image/jpeg',.58);
+   if(thumbnail.length>42000)thumbnail='';
+   const raw=await new Promise((resolve,reject)=>draw(1600).toBlob(
+    b=>b?resolve(b):reject(Error('無法處理衣物照片')),'image/jpeg',.83));
+   return {file:new File([raw],file.name.replace(/\.[^.]+$/,'')+'.jpg',{type:'image/jpeg'}),thumbnail};
+  }finally{URL.revokeObjectURL(url)}
+ }
  function originalFileUrl(id){
   const file=projected&&M.get(projected,'files',id);
   if(!isMember()||!file||file.deleted||!referenced(id))return '';
@@ -836,8 +999,31 @@ const V7=(()=>{
   }catch(_){}finally{URL.revokeObjectURL(url)}
   return file;
  }
+ async function prepareQueuedPhoto(op){
+  const photo=op.photo;
+  if(!(photo.buffer instanceof ArrayBuffer)||!photo.buffer.byteLength)throw Error('找不到待上傳照片');
+  const {file,thumbnail}=await prepareWardrobe(new File([photo.buffer],photo.name,{type:photo.type}));
+  // Persist these exact encoded bytes before the first HTTP request. A retry
+  // after reload must not encode the same photo differently on another browser.
+  op.photo={...photo,buffer:await file.arrayBuffer(),type:file.type,name:file.name,thumbnail,ready:true};
+ }
+ async function sendWardrobePhoto(op,run){
+  const {photo,opId}=op,edit=op.edits[0];
+  const base64=await new Promise((resolve,reject)=>{
+   const reader=new FileReader();
+   reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+   reader.onerror=reader.onabort=()=>reject(apiError('VALIDATION','照片無法讀取，請重新選擇'));
+   reader.readAsDataURL(new Blob([photo.buffer],{type:photo.type}));
+  });
+  if(run!==epoch||!isMember()||actor()!==photo.owner)throw apiError('UNAUTHORIZED','請重新登入');
+  const row=M.get(base,'wardrobe',edit.id);
+  if(!row||row.deleted||row.owner!==actor()||row.rev!==edit.baseRev)throw apiError('CONFLICT','衣物已變更，請確認最新資料');
+  return CAApi.request('upload',{kind:'wardrobe',entityId:edit.id,baseRev:edit.baseRev,since:base.seq,
+   opId,fileId:photo.fileId,name:photo.name,mime:photo.type,thumbnail:photo.thumbnail,base64},session);
+ }
  async function upload(kind,id,file){
   if(!file)return;
+  if(kind==='wardrobe')return saveWardrobe(edit(kind,id,{}),file);
   activeUploads++;
   try{return await performUpload(kind,id,file)}finally{activeUploads--}
  }
@@ -847,10 +1033,10 @@ const V7=(()=>{
   const uploadEpoch=epoch;
   if(busy||!CAApi.online)throw Error('附件上傳需連線，請待上一筆操作完成');
   if(syncPromise)await syncPromise;
-  if(queue.length)await sync(true,true);
+  if(queue.some(op=>!op.photo))await sync(true,true);
   if(uploadEpoch!==epoch||!isMember())throw Error('身分已切換，請重新選擇附件');
   if(busy)throw Error('另一筆附件正在處理，請稍後再試');
-  if(queue.length||conflict)throw Error('待同步修改尚未完成，請先確認同步狀態再上傳');
+  if(queue.some(op=>!op.photo)||conflict)throw Error('待同步修改尚未完成，請先確認同步狀態再上傳');
   if(file.size>8*1048576||!['application/pdf','image/jpeg','image/png','image/webp'].includes(file.type)||kind!=='tickets'&&file.type==='application/pdf')throw Error('請使用支援的檔案格式，單檔不超過 8 MB');
   setBusy(true);const run=epoch;
   try{
@@ -870,7 +1056,6 @@ const V7=(()=>{
    if(pendingUpload?.key!==key){
     pendingUpload=null;let thumbnail='';
     if(kind==='expenses')file=await receiptImage(file);
-    if(kind==='wardrobe'){const optimized=await prepareWardrobe(file);file=optimized.file;thumbnail=optimized.thumbnail}
     const base64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(file)});
     if(run!==epoch||!ownsPage())throw Error('身分已切換');
     pendingUpload={key,payload:{kind,entityId:id,fileId:saved?.fileId||'file-'+uid(),opId:saved?.opId||'upload-'+uid(),name:file.name,mime:file.type,base64,thumbnail}};
@@ -969,8 +1154,8 @@ const V7=(()=>{
  }
 
  function checkSession(){if(!ownsPage()||busy)return;if(session&&session.expires<=Date.now()){resetPrivate(false,true).then(renderGate);return}status();if(canAutoSync()){if(viewsPending&&!interactionActive())updateViews();sync(false)}scheduleAutoSync()}
- window.CAOwner?.setLifecycle({beforeRelease:async()=>{clearLoginCandidate();gateRefresh=null;stopAutoSync();if(localSave)await localSave;await persistTail.catch(()=>{});++epoch;syncPromise=null;syncing=false;retrySourceBaseline=null;busy=false;lastSyncAttempt=0;viewsPending=false;metadataPending=false;pendingUpload=null;closeDetail();closeSettings();previewFiles.clear();fileReads.clear();fileLinks.clear();fileCacheEpoch++},onResume:init});
+ window.CAOwner?.setLifecycle({beforeRelease:async()=>{clearLoginCandidate();gateRefresh=null;stopAutoSync();if(localSave)await localSave;await persistTail.catch(()=>{});pruneWardrobePreviews(true);++epoch;syncPromise=null;syncing=false;retrySourceBaseline=null;busy=false;lastSyncAttempt=0;viewsPending=false;metadataPending=false;pendingUpload=null;closeDetail();closeSettings();previewFiles.clear();fileReads.clear();fileLinks.clear();fileCacheEpoch++},onResume:init});
  window.addEventListener('online',connectionChanged);window.addEventListener('offline',connectionChanged);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAutoSync();else checkSession()});window.addEventListener('pageshow',checkSession);window.addEventListener('pagehide',stopAutoSync);
- return {readOnly:false,preparePageUpdate,cancelPageUpdate,refreshViews:updateViews,isMember,memberId,memberAvatar,label,data,meta:()=>meta,itinerary:()=>itinerary,uid,edit,submit,init,renderGate,refreshGate,selectMember,login,enterGuest,backToGate,logout:leave,openSettings,closeSettings,openActivity,moreActivity,backSettings,settingsBackOrClose,closeDetail,sync,hasTicket,toggleTicket,previewTicket,ticketOriginalUrl,openTicketOriginal,downloadAll,fileSaved,toggleFile,previewFile,upload,clearFiles,discardLast,pendingAction,resolveConflict,undo,markRead,toggleLowData,readOnlyNotice:()=>notice('請先登入'),get busy(){return busy},get syncing(){return syncing}};
+ return {readOnly:false,preparePageUpdate,cancelPageUpdate,refreshViews:updateViews,isMember,memberId,memberAvatar,label,data,meta:()=>meta,itinerary:()=>itinerary,uid,edit,submit,saveWardrobe,wardrobePhoto,retryWardrobePhoto,cancelWardrobePhoto,init,renderGate,refreshGate,selectMember,login,enterGuest,backToGate,logout:leave,openSettings,closeSettings,openActivity,moreActivity,backSettings,settingsBackOrClose,closeDetail,sync,hasTicket,toggleTicket,previewTicket,ticketOriginalUrl,openTicketOriginal,downloadAll,fileSaved,toggleFile,previewFile,upload,clearFiles,discardLast,pendingAction,resolveConflict,undo,markRead,toggleLowData,readOnlyNotice:()=>notice('請先登入'),get busy(){return busy},get syncing(){return syncing}};
 })();
 window.addEventListener('DOMContentLoaded',()=>V7.init().catch(e=>{document.getElementById('v7-gate-error').textContent=e.message||'初始化失敗'}));

@@ -154,6 +154,12 @@ body .form-head h2, body .v7-gate h1 { font-size: 16px; letter-spacing: -.02em; 
 .w-card > .w-photo-trigger:hover { background: transparent; }
 .w-card > .w-photo-trigger:focus-visible { outline: 2px solid #18181b; outline-offset: -3px; }
 .w-footer :is(button,a) { position: relative; z-index: 2; }
+.w-upload-status { min-width: 0; color: var(--text-sub); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.w-upload-status[data-upload-state=failed] [role=status] { color: var(--danger); }
+.w-upload-status small { display: block; margin-top: 3px; font-size: 11px; font-weight: 400; color: var(--text-sub); }
+.w-upload-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.w-upload-actions button { min-height: 38px; padding: 5px 8px; border: 0; border-radius: 9px; background: var(--pill-bg); color: var(--ink); font-size: 12px; }
+.w-upload-actions .w-upload-retry { background: var(--ink); color: white; min-width: 44px; }
 .w-card-menu { position: absolute; z-index: 2; right: 6px; top: 6px; }
 .w-card-menu > .record-menu-button { background: #fffffff0; }
 .expense-date-group { margin-bottom: 20px; }

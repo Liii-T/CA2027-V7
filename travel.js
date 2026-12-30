@@ -237,6 +237,8 @@ function refreshModelViews(force=false){
   };
  }
  const saved=currentTab==='tickets'?cache.tickets.map(t=>Number(V7.hasTicket(t.id))).join(''):'';
+ // Local photo progress can change without a new Sheet revision.
+ const uploads=currentTab==='wardrobe'?JSON.stringify(cache.wardrobe.map(item=>V7.wardrobePhoto(item.id))):'';
  const date=currentTab==='todo'?localDate('Asia/Taipei'):'';
  let render=force||all||old.tab!==currentTab;
  if(!render)switch(currentTab){
@@ -252,7 +254,7 @@ function refreshModelViews(force=false){
   case 'tickets':render=dirty('tickets','plans','hotel','files')||saved!==old.saved;break;
   case 'todo':render=date!==old.date||dirty('todo')&&!patchChecks(previous.todo,r.todo,diff.todo);break;
   case 'expenses':render=dirty('expenses','transfers','files');break;
-  case 'wardrobe':render=dirty('wardrobe','files');break;
+  case 'wardrobe':render=dirty('wardrobe','files')||uploads!==old.uploads;break;
   case 'packing':render=dirty('packing','wardrobe');break;
   default:
    render=dirty(currentTab,'plans');
@@ -263,7 +265,7 @@ function refreshModelViews(force=false){
   renderCurrentTab();renderClocks();
   if(!force&&old?.tab===currentTab&&window.scrollY!==y)window.scrollTo({top:y,behavior:'instant'});
  }
- lastView={records:r,meta,itinerary,tab:currentTab,saved,date};
+ lastView={records:r,meta,itinerary,tab:currentTab,saved,date,uploads};
 }
 function loadTab(){refreshModelViews(true)}
 function navigateTo(address){if(!String(address||'').trim()){showToast('尚未設定地址');return}window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address),'_blank','noopener,noreferrer')}
@@ -467,6 +469,11 @@ function editTrip(kind,id){
 function onToggleTrip(idx){const r=cache[currentTab]?.items[idx];if(r)doEdits([editRec(currentTab,rec(currentTab,r.id),{checked:!r.checked})])}
 function openTripLightbox(idx){const r=cache[currentTab]?.items[idx];if(r)showTripDetail(currentTab,r.id)}
 function tripPhotoSources(kind,record){
+ if(kind==='wardrobe'&&record?.id){
+  // Only this device's pending upload can supply a blob URL.
+  const pending=V7.wardrobePhoto(record.id);
+  if(pending?.url)return [pending.url];
+ }
  const sources=kind==='wardrobe'?[record?.image]:record?.images;
  return (Array.isArray(sources)?sources:[]).filter(src=>typeof src==='string'&&(/^https:\/\/[^\s<>"']+$/.test(src)||/^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[a-zA-Z0-9+/=]+$/.test(src)));
 }
@@ -646,34 +653,30 @@ function editWardrobe(id){
  const record=old||{name:'',owner:V7.memberId(),category:'外套',note:'',borrowers:[],image:'',fileId:'',createdAt:localDate()};
  if(record.owner!==V7.memberId()){showToast('只有衣物擁有者可編輯');return;}
  const target=old?.id||newId('wardrobe');
- let savedRecord=old;
+ const photo=tripPhotoSources('wardrobe',record)[0]||'';
  const body=textField('name','衣物名稱',record.name,{required:true})
   +selectField('category','衣物類別',record.category,[...new Set(['外套','上衣','下著','洋裝','配件','鞋靴','其他',record.category])])
-  +`<div class="wardrobe-photo-field"><label class="field-label" for="vf-wardrobe-photo">衣物照片</label><input id="vf-wardrobe-photo" name="photo" class="field-input" type="file" accept="image/jpeg,image/png,image/webp" onchange="previewWardrobePhoto(this)"><small>JPG、PNG 或 WebP，單張上限 8 MB</small><img id="wardrobe-photo-preview" class="wardrobe-photo-preview" alt="衣物照片預覽" data-original="${esc(record.image)}" ${record.image?`src="${esc(record.image)}"`:'hidden'}></div>`
+  +`<div class="wardrobe-photo-field"><label class="field-label" for="vf-wardrobe-photo">衣物照片</label><input id="vf-wardrobe-photo" name="photo" class="field-input" type="file" accept="image/jpeg,image/png,image/webp" onchange="previewWardrobePhoto(this)"><small>JPG、PNG 或 WebP，單張上限 8 MB</small><img id="wardrobe-photo-preview" class="wardrobe-photo-preview" alt="衣物照片預覽" data-original="${esc(photo)}" ${photo?`src="${esc(photo)}"`:'hidden'}></div>`
   +textField('note','尺寸／穿搭備註',record.note,{area:true})+deleteButton('wardrobe',old);
  editor(old?'編輯衣物':'新增衣物',body,async form=>{
   const file=form.get('photo');
-  if(file?.size&&!CAApi.online)throw Error('照片上傳需要連線，請連線後再儲存。');
   const current=rec('wardrobe',target);
-  if(current?.deleted)throw Error('這件衣物已刪除，請關閉後重新新增。');
-  const patch={...M.fields('wardrobe',savedRecord||record),name:getv(form,'name'),category:getv(form,'category'),note:getv(form,'note')};
-  const change=editRec('wardrobe',savedRecord,patch,target);
-  if(!savedRecord||Object.keys(change.patch).length||$v('v7-editor-form').dataset.repair){
-   await V7.submit([change]);
-   savedRecord=rec('wardrobe',target);
-  }
-  else if(file?.size)await V7.sync(true,true);
-  if(file?.size){
-   try{await V7.upload('wardrobe',target,file);}
-   catch(error){throw Error('衣物資料已儲存，照片上傳失敗。請再按儲存重試。'+error.message);}
-  }
+  if(old&&(!current||current.deleted))throw Error('這件衣物已刪除，請關閉後重新新增。');
+  // An upload may finish while this editor is open. Never restore the previous
+  // photo or discard a collaborator's intervening change to a different field.
+  const photoOnly=old&&current.rev===old.rev+1&&(current.image!==old.image||current.fileId!==old.fileId)
+   &&Object.entries(M.fields('wardrobe',old)).every(([field,value])=>
+    ['image','fileId'].includes(field)||JSON.stringify(value)===JSON.stringify(current[field]));
+  const patch={...(old?{}:M.fields('wardrobe',record)),name:getv(form,'name'),category:getv(form,'category'),note:getv(form,'note')};
+  const change=editRec('wardrobe',photoOnly?current:old,patch,target);
+  if(file?.size||Object.keys(change.patch).length||$v('v7-editor-form').dataset.repair)await V7.saveWardrobe(change,file?.size?file:null);
  },'儲存衣物');
 }
 function onDeleteClothing(id){askRemove('wardrobe',id)}
 function onToggleWear(id){const r=rec('wardrobe',id),me=V7.memberId();if(r&&r.owner!==me)doEdits([editRec('wardrobe',r,{borrowers:r.borrowers.includes(me)?r.borrowers.filter(x=>x!==me):[...r.borrowers,me]})])}
 function openWardrobeLightbox(id,opener=document.activeElement){
  const r=rec('wardrobe',id);if(!r||r.deleted)return;
- if(r.image){TripPhotos.open('wardrobe',id,0,opener);return}
+ if(tripPhotoSources('wardrobe',r).length){TripPhotos.open('wardrobe',id,0,opener);return}
  if(r.fileId)V7.previewFile(r.fileId,r.name,{imageOnly:true});
 }
 function packingCategoryLabel(category){return ({'盥洗用具':'盥洗','雜物':'其他'})[category]||category;}
