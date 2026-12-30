@@ -93,7 +93,8 @@
     let addSheetState = { slot: '早', mode: 'pool', source: 'ALL', showAllRegions: false };
     let editSheetState = null;
 
-    let tripFilter = { region: 'ALL', category: 'ALL', onlyChecked: false };
+    const newTripFilter=()=>({region:'ALL',category:'ALL',onlyChecked:false,vote:'ALL',schedule:'ALL'});
+    let tripFilter=newTripFilter();
     let todoFilter = { section: 'ALL', priority: 'ALL', onlyPending: false, mine: false };
     let expFilter = { type: 'ALL', payer: 'ALL' };
     let wFilter = { owner: 'ALL', cat: 'ALL', onlyBorrowed: false };
@@ -125,6 +126,56 @@
     function defaultReviewLayout() {
       if (currentTab === 'wardrobe') return 'grid';
       return !reviewNarrow.matches && ['tickets','exp','food','hotel'].includes(currentTab) ? 'grid' : 'list';
+    }
+    // Keep common filters in reach. The sheet exposes one list of all options,
+    // including the currently selected value if its last matching row was removed.
+    function filterGroup(key,label,all,options){
+      return {key,label,options:[['ALL',all],...options.map(value=>Array.isArray(value)?value:[value,value])]};
+    }
+    function reviewTools(state,render,groups,primary,toggles=[]){
+      const panel=document.getElementById('filters');
+      const quick=groups.find(g=>g.key===primary);
+      const activeGroups=groups.filter(g=>state[g.key]&&state[g.key]!=='ALL');
+      const activeToggles=toggles.filter(([key])=>state[key]);
+      const count=activeGroups.length+activeToggles.length;
+      const selected=g=>state[g.key]||'ALL';
+      const label=g=>g.options.find(([value])=>value===selected(g))?.[1]||selected(g);
+      for(const g of activeGroups)if(!g.options.some(([v])=>v===selected(g)))g.options.push([selected(g),selected(g)]);
+      const primarySelect=quick?`<label class="quick-select ${selected(quick)!=='ALL'?'is-filtered':''}">
+        <span>${esc(label(quick))}</span>
+        <select aria-label="${esc(quick.label)}">${quick.options.map(([v,t])=>`<option value="${esc(v)}" ${v===selected(quick)?'selected':''}>${esc(t)}</option>`).join('')}</select>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6 8 10 12 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </label>`:'';
+      const filterBtn=`<button type="button" class="open-filters" aria-label="篩選${count?'，已套用 '+count+' 項':''}" aria-haspopup="dialog">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg><span>篩選</span></button>`;
+      const buttons=toggles.map(([key,title])=>`<button type="button" class="quick-toggle" aria-pressed="${!!state[key]}" data-toggle="${key}">${esc(title)}</button>`).join('');
+      const summary=[...activeGroups.map(label),...activeToggles.map(([,title])=>title)].map(esc).join(' · ');
+      panel.innerHTML=`<div class="review-tools">${primarySelect}${buttons}${filterBtn}</div>`+
+        (count?`<div class="review-scope"><span>${summary}</span><button type="button" aria-label="清除全部篩選">清除</button></div>`:'');
+      panel.querySelector('.quick-select select')?.addEventListener('change',e=>{state[primary]=e.target.value;render()});
+      for(const button of panel.querySelectorAll('[data-toggle]'))button.onclick=()=>{
+        const key=button.dataset.toggle;state[key]=!state[key];render();
+        panel.querySelector('[data-toggle="'+key+'"]')?.focus({preventScroll:true});
+      };
+      panel.querySelector('.open-filters').onclick=()=>{
+        const fields=groups.map(g=>`<fieldset class="review-options"><legend>${esc(g.label)}</legend>
+          ${g.options.map(([value,text])=>`<label><input type="radio" name="${g.key}" value="${esc(value)}" ${value===selected(g)?'checked':''}><span>${esc(text)}</span></label>`).join('')}
+          </fieldset>`).join('');
+        const checks=toggles.map(([key,title])=>`<label class="v7-check"><input type="checkbox" name="${key}" ${state[key]?'checked':''}>${esc(title)}</label>`).join('');
+        const form=editor('篩選',fields+checks+'<button type="button" class="sheet-btn-sec clear-review">重設篩選</button>',data=>{
+          for(const group of groups)state[group.key]=data.get(group.key)||'ALL';
+          for(const [key] of toggles)state[key]=data.has(key);
+        },'套用篩選',()=>{render();panel.querySelector('.open-filters')?.focus({preventScroll:true})});
+        if(form)form.querySelector('.clear-review').onclick=()=>{
+          for(const item of form.querySelectorAll('input'))item.checked=item.type==='radio'&&item.value==='ALL';
+        };
+      };
+      const clear=panel.querySelector('.review-scope button');
+      if(clear)clear.onclick=()=>{
+        for(const {key} of groups)state[key]='ALL';
+        for(const [key] of toggles)state[key]=false;
+        render();panel.querySelector('.open-filters')?.focus({preventScroll:true});
+      };
     }
     function updateReviewLayout() {
       const main = document.querySelector('.main');
@@ -185,7 +236,7 @@
     const tabY=new Map(), tripFilters=new Map();
     function resetTabState(){
       tabY.clear();tripFilters.clear();
-      tripFilter={region:'ALL',category:'ALL',onlyChecked:false};
+      tripFilter=newTripFilter();
       todoFilter={section:'ALL',priority:'ALL',onlyPending:false,mine:false};
       expFilter={type:'ALL',payer:'ALL'};
       wFilter={owner:'ALL',cat:'ALL',onlyBorrowed:false};
@@ -197,7 +248,7 @@
       if (currentTab === tabKey) {window.scrollTo({top:0,behavior:'instant'});return}
       tabY.set(currentTab,window.scrollY);
       if(['exp','food','hotel'].includes(currentTab))tripFilters.set(currentTab,tripFilter);
-      if(['exp','food','hotel'].includes(tabKey))tripFilter=tripFilters.get(tabKey)||{region:'ALL',category:'ALL',onlyChecked:false};
+      if(['exp','food','hotel'].includes(tabKey))tripFilter=tripFilters.get(tabKey)||newTripFilter();
       ++loadToken;
       currentTab = tabKey;
       updatePageChrome();
@@ -231,12 +282,19 @@
       if (t.origin === 'app' && t.uploader && t.uploader !== '—') return t.uploader;
       return '待確認';
     }
+    async function toggleTicketCopy(id,button) {
+      if (V7.busy) {showToast('正在處理檔案，請稍後再試');return}
+      button.disabled=true;
+      button.setAttribute('aria-busy','true');
+      try {await V7.toggleTicket(id)}
+      finally {button.disabled=false;button.removeAttribute('aria-busy')}
+    }
     function renderTickets() {
       const items = cache.tickets || [];
       document.getElementById('top-panel').innerHTML = `
         <section class="wardrobe-bar ticket-summary">
           <div>
-            <div style="font-size:15px;font-weight:700;">🎫 機票與訂票憑證夾</div>
+            <h2>機票與訂票憑證夾</h2>
             <div class="ticket-summary-note"><p>已收錄 ${items.length} 份憑證．${items.filter(t=>V7.hasTicket(t.id)).length} 份已離線保存</p><p>直接把 PDF 或圖片丟進 Drive 共用資料夾也會自動同步</p></div>
           </div>
           <div class="ticket-summary-actions"><button class="ticket-btn v7-bulk" aria-label="全部憑證離線保存" title="全部憑證離線保存" onclick="V7.downloadAll()">${fileDownloadIcon}</button><button class="upload-cta" onclick="editTicket()">＋ 上傳憑證</button></div>
@@ -260,42 +318,49 @@
       document.getElementById('app').innerHTML = `<div class="ticket-grid">${list.map(t => {
         const catSt = getCatStyle(t.category);
         const saved=V7.hasTicket(t.id);
-        const status=!t.offlineFile?'尚無附件':saved?'已離線保存':CAApi.online?'尚未離線保存':'未離線保存，需連線取得';
-        const mark=!t.offlineFile?'M12 8h.01M12 12v4M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0':saved?'M5 12l4 4L19 6':'M7 18a5 5 0 1 1 .6-10A7 7 0 0 1 21 11a4 4 0 0 1-2 7H7Z';
+        const pending=V7.pendingAttachment('tickets',t.id);
+        const status=!t.offlineFile?'尚無附件':saved?'已離線保存，點擊可移除本機副本':'離線保存';
+        const mark=!t.offlineFile?'M12 8h.01M12 12v4M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0':saved?'M5 12l4 4L19 6':'M7 17a5 5 0 0 1 .3-10A6.5 6.5 0 0 1 20 9a4.5 4.5 0 0 1-3 8M12 11v10m-3-3 3 3 3-3';
+        const date=String(t.date||'').replace(/^\d{4}[-\/]0?(\d{1,2})[-\/]0?(\d{1,2})$/,'$1/$2');
+        const category=t.category.replace(/^\S+\s+/,'');
         const originalUrl = V7.ticketOriginalUrl?.(t.id) || '';
         return `
           <article class="ticket-card" data-record-id="${esc(t.id)}">
             <div class="ticket-head">
               <div>
                 <div class="tags">
-                  <span class="tag" style="background:${catSt.bg};color:${catSt.text};">${esc(t.category)}</span>
-                  ${t.date ? `<span class="tag">📅 ${esc(t.date)}</span>` : ''}
+                  <span class="tag" style="background:${catSt.bg};color:${catSt.text};"><span class="ticket-full">${esc(t.category)}</span><span class="ticket-short">${esc(category)}</span></span>
+                  ${t.date ? `<span class="tag ticket-date" title="${esc(t.date)}"><span class="ticket-full">📅 ${esc(t.date)}</span><span class="ticket-short">${esc(date)}</span></span>` : ''}
                 </div>
                 <h3 class="card-title" style="margin-bottom:0;">${esc(t.title)}</h3>
               </div>
               <div class="ticket-tools">
-                <button type="button" class="ticket-status${saved?' saved':''}" title="${status}" aria-label="${status}" onclick="showToast(this.title)">
-                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${mark}"/></svg>
+                <button type="button" class="ticket-status${saved?' saved':''}" title="${status}" aria-label="${status}" onclick="${t.offlineFile?`toggleTicketCopy('${escAttr(t.id)}',this)`:'showToast(this.title)'}">
+                  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${mark}"/></svg>
                 </button>
                 ${cardMenuButton('tickets',t.id,t.title)}
               </div>
             </div>
-            ${t.bookingCode ? `<div><span class="ticket-pnr" onclick="copyBookingCode('${escAttr(t.bookingCode)}')">🔖 ${esc(t.bookingCode)} <small style="color:var(--teal);font-family:inherit;">點此複製</small></span></div>` : ''}
+            ${t.bookingCode ? `<div><button type="button" class="ticket-pnr" aria-label="複製訂位代號 ${esc(t.bookingCode)}" onclick="copyBookingCode('${escAttr(t.bookingCode)}')">
+              <span>${esc(t.bookingCode)}</span><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg>
+            </button></div>` : ''}
             ${t.note ? `<div class="meta-list"><div class="meta-item"><span class="meta-icon">📝</span><span style="white-space:pre-line;">${esc(t.note)}</span></div></div>` : ''}
             <div class="ticket-hints">
               <span>來源：${esc(ticketSource(t))}${t.createdAt ? ' · ' + esc(t.createdAt) : ''}</span>
               <span>${esc(ticketDays(t.id)||'尚未綁定行程或住宿')}</span>
             </div>
-            <div class="ticket-actions">
-              <button class="ticket-btn primary" onclick="V7.previewTicket('${escAttr(t.id)}')" ${t.offlineFile?'':'disabled'}>預覽憑證</button>${originalUrl ? `<a class="ticket-btn" href="${esc(originalUrl)}" target="_blank" rel="noopener noreferrer">開啟原檔</a>` : `<button class="ticket-btn" onclick="V7.openTicketOriginal('${escAttr(t.id)}')" ${t.offlineFile?'':'disabled'}>開啟原檔</button>`}
-            </div>
+            ${pending?attachmentStatus('tickets',t.id):''}
+            ${t.offlineFile?`<div class="ticket-actions">
+              <button class="ticket-btn primary" onclick="V7.previewTicket('${escAttr(t.id)}')">預覽憑證</button>
+              ${originalUrl ? `<a class="ticket-btn" href="${esc(originalUrl)}" target="_blank" rel="noopener noreferrer">開啟原檔</a>` : `<button class="ticket-btn" onclick="V7.openTicketOriginal('${escAttr(t.id)}')">開啟原檔</button>`}
+            </div>`:pending?'':`<div class="ticket-actions"><button class="ticket-btn primary" onclick="manageFiles('tickets','${escAttr(t.id)}')">＋ 補上附件</button></div>`}
           </article>`;
       }).join('')}</div>`;
     }
 
     function copyBookingCode(code) {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(code).then(() => showToast('✓ 已複製訂單編號：' + code));
+        navigator.clipboard.writeText(code).then(() => showToast('✓ 已複製訂單編號')).catch(() => showToast('訂單編號：' + code));
       } else {
         showToast('訂單編號：' + code);
       }
@@ -357,11 +422,36 @@
       return { days, byKey };
     }
 
+    let calendarExpanded = false;
+    try { calendarExpanded = localStorage.getItem('ca2027.calendar') === 'month'; } catch {}
+    function centerCalendarDay() {
+      const strip = document.getElementById('trip-dates');
+      const day = strip?.querySelector('.selected');
+      if (!day || !reviewNarrow.matches || calendarExpanded) return;
+      strip.scrollLeft += day.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth - day.offsetWidth)/2;
+    }
+    reviewNarrow.addEventListener('change',centerCalendarDay);
+    function toggleCalendar(button) {
+      calendarExpanded = !calendarExpanded;
+      try { localStorage.setItem('ca2027.calendar',calendarExpanded?'month':'strip'); } catch {}
+      button.closest('.cal-card').classList.toggle('is-compact',!calendarExpanded);
+      button.setAttribute('aria-expanded',String(calendarExpanded));
+      centerCalendarDay();
+    }
     function selectCalendarDay(dayKey) {
-      if(planDrag)finishPlanDrag(null,true);
-      if(!guardPlanWrite())return;
+      if (!cache.itinerary?.byKey[dayKey]) return;
+      if (planDrag) finishPlanDrag(null,true);
+      if (!guardPlanWrite()) return;
+      const keyboard=document.activeElement?.closest('.cal-cell,.day-stepper,.today-btn');
       selectedDayKey = dayKey;
       renderItinerary();
+      const board=document.querySelector('.day-board');
+      if (keyboard) board.focus({preventScroll:true});
+      const bar=document.querySelector('.topbar').getBoundingClientRect().bottom;
+      // Keep the strip accessible when the changed day's content is already visible.
+      if (board.getBoundingClientRect().top < bar || (reviewNarrow.matches && (calendarExpanded || board.getBoundingClientRect().top > innerHeight*.52))) {
+        window.scrollBy({top:board.getBoundingClientRect().top-bar-8,behavior:'instant'});
+      }
     }
 
     function getSourceIcon(src, title) {
@@ -397,7 +487,7 @@
       });
 
       let calGridHtml = '';
-      calDates.forEach(cell => {
+      calDates.forEach((cell,index) => {
         if (!cell.key) {
           calGridHtml += `<div class="cal-cell empty"><div class="cal-cell-top"><span>${cell.d}</span></div></div>`;
           return;
@@ -409,8 +499,9 @@
 
         calGridHtml += `
           <div class="cal-cell trip-day ${isSel ? 'selected' : ''}"
-               style="background:${st.bg};color:${st.text};"
+               style="background:${st.bg};color:${st.text};--day-color:${st.dot}" aria-label="${cell.d} 週${'日一二三四五六'[index%7]} ${esc(info.display)}"
                role="button" tabindex="0" aria-pressed="${isSel}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectCalendarDay('${cell.key}')}" onclick="selectCalendarDay('${cell.key}')">
+            <div class="cal-short-day" aria-hidden="true"><span>${'日一二三四五六'[index%7]}</span><strong>${cell.d}</strong></div>
             <div class="cal-cell-top"><span>${cell.d}</span><span class="cal-day-num">${cell.key}</span></div>
             <div class="cal-city">${esc(info.display)}</div>
             <div class="cal-count" aria-label="${planCnt} 項行程">${planCnt} 項</div>
@@ -418,17 +509,33 @@
       });
 
       document.getElementById('top-panel').innerHTML = `
-        <section class="cal-card"><div class="v7-clock" id="travel-clocks"></div>
+        <section class="cal-card ${calendarExpanded?'':'is-compact'}"><div class="v7-clock" id="travel-clocks"></div>
           <div class="cal-top">
-            <h2 class="cal-title">2027 年 2–3 月</h2><button class="mini-btn today-btn" onclick="goToday()">今天</button>
+            <h2 class="cal-title">
+              <span>2027 年 2–3 月</span>
+              <button type="button" class="month-toggle" aria-controls="trip-dates" aria-expanded="${calendarExpanded}" onclick="toggleCalendar(this)">
+                2027 年 2–3 月 <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 7 5 5 5-5"/></svg>
+              </button>
+            </h2><button class="mini-btn today-btn" onclick="goToday()">今天</button>
             <div class="cal-legend">${legendHtml}</div>
           </div>
           <div class="cal-weekdays"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
-          <div class="cal-grid">${calGridHtml}</div>
+          <div class="cal-grid" id="trip-dates">${calGridHtml}</div>
         </section>`;
       document.getElementById('filters').innerHTML = '';
 
+      renderClocks();
+      centerCalendarDay();
       const dayObj = data.byKey[selectedDayKey];
+      const dayIndex = data.days.indexOf(dayObj);
+      const dayStep = offset => {
+        const neighbor = data.days[dayIndex+offset], prev = offset < 0;
+        const label = prev?'前一天':'後一天';
+        if (!neighbor) return '<span></span>';
+        const shortDate = DAY_REGION_MAP[neighbor.dayKey]?.dateShort || neighbor.dayKey;
+        return `<button type="button" class="mini-btn" onclick="selectCalendarDay('${escAttr(neighbor.dayKey)}')" aria-label="${label} ${esc(shortDate)}">
+          ${prev?'‹ ':''}${label} <small>${esc(shortDate)}</small>${prev?'':' ›'}</button>`;
+      };
       const dayRegion = DAY_REGION_MAP[selectedDayKey] || { main: 'flight', match: [], display: '' };
       const dayStyle = REGION_STYLES[dayRegion.main] || REGION_STYLES.flight;
       const dayPlan = plannerMap[selectedDayKey] || [];
@@ -453,7 +560,7 @@
                 </div><div class="plan-card-detail">${renderPlanThumbnail(it)}<div class="plan-detail-copy">
                  ${it.state==='done'?'<span class="plan-done">✓ 已完成</span>':it.state==='cancelled'?'<span class="plan-cancel-label">已取消</span>':''}
                  ${it.meta ? `<span class="it-card-meta" style="display:block">${esc(it.meta)}</span>` : ''}${it.state==='cancelled'?`<span class="plan-reason">取消原因：${esc(it.reason)}</span>`:''}
-                 <div class="plan-quick"><div class="plan-resource-actions">${it.ticketIds.map((t,i)=>`<button class="mini-btn plan-ticket-btn" onclick="V7.previewTicket('${t}')">查看憑證${it.ticketIds.length>1?' '+(i+1):''}</button>`).join('')}${it.address?`<button class="mini-btn plan-nav-btn" onclick="navigateTo('${escAttr(it.address)}')">導航</button>`:''}</div></div>
+                 <div class="plan-quick"><div class="plan-resource-actions">${it.ticketIds.length?`<button class="mini-btn plan-ticket-btn" onclick="showPlanTickets('${escAttr(it.id)}')">查看憑證${it.ticketIds.length>1?'（'+it.ticketIds.length+'）':''}</button>`:''}${it.address?`<button class="mini-btn plan-nav-btn" onclick="navigateTo('${escAttr(it.address)}')">導航</button>`:''}</div></div>
                 </div></div></div>
               </div>`).join('')
           : `<div class="slot-empty">尚未安排行程</div>`;
@@ -469,7 +576,7 @@
       }).join('');
 
       document.getElementById('app').innerHTML = `
-        <section class="day-board ${dragSaving?'is-saving':''}">
+        <section tabindex="-1" aria-label="${esc(dayObj.dayKey)} ${esc(dayRegion.display)} 行程" class="day-board ${dragSaving?'is-saving':''}">
           <div class="day-board-head">
             <div class="day-head-main"><div class="day-title-line">
               <span class="day-badge">${esc(dayObj.dayKey)}</span>
@@ -486,6 +593,7 @@
           ${dayObj.cost ? `<div class="day-extra-box" style="color:var(--text-sub);font-weight:600;">${esc(dayObj.cost)}</div>` : ''}
 
           <button class="add-main-cta" onclick="openAddSheet('早')">＋ 新增 ${esc(dayObj.dayKey)} 行程</button>
+          ${data.days.length>1?`<nav class="day-stepper" aria-label="切換日期">${dayStep(-1)}${dayStep(1)}</nav>`:''}
         </section>`;
     }
 
@@ -496,29 +604,22 @@
       const daysLeft = Math.max(0, Math.ceil((new Date(tripStart+'T00:00:00') - new Date()) / 86400000));
 
       document.getElementById('top-panel').innerHTML = `
-        <section class="summary-bar">
-          <div class="metric"><div class="metric-label">距離出發</div><div class="metric-value highlight">${daysLeft}<span class="metric-sub">天</span></div></div>
-          <div class="metric"><div class="metric-label">已完成項目</div><div class="metric-value">${doneCnt} / ${total}<span class="metric-sub">項</span></div></div>
-          <div class="metric"><div class="metric-label">待處理事項</div><div class="metric-value">${total - doneCnt}<span class="metric-sub">項</span></div></div>
-          <div class="metric"><div class="metric-label">整體完成率</div><div class="metric-value">${pct}%</div><div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div></div>
+        <div class="wardrobe-heading"><h2>待辦事項</h2><button type="button" class="upload-cta" onclick="editTodo()">＋ 新增待辦</button></div>
+        <section class="packing-summary todo-progress" aria-label="待辦進度">
+          <div><span>${daysLeft?'距離出發 <strong>'+daysLeft+'</strong> 天':'出發日已到'}</span><span>完成 <strong>${doneCnt} / ${total}</strong></span></div>
+          <div><progress aria-label="待辦完成率" value="${doneCnt}" max="${total||1}"></progress><strong>${pct}%</strong></div>
         </section>`;
-
     }
 
     function renderTodo() {
       const data=cache.todo;
       if(!data)return;
       renderTodoSummary(data);
-      const sections = [];
-      data.items.forEach(i => { if (!sections.includes(i.section)) sections.push(i.section); });
-      let fHtml = '<div class="filter-row"><button class="chip ' + (todoFilter.section === 'ALL' ? 'active' : '') + '" onclick="setTodoFilter(\'section\',\'ALL\')">全部分類</button>';
-      sections.forEach(s => { fHtml += `<button class="chip ${todoFilter.section === s ? 'active' : ''}" onclick="setTodoFilter('section','${escAttr(s)}')">${esc(s)}</button>`; });
-      fHtml += `<button class="chip chip-checked ${todoFilter.onlyPending ? 'active' : ''}" onclick="setTodoFilter('onlyPending',${!todoFilter.onlyPending})">${todoFilter.onlyPending ? '✓ 只看未完成' : '只看未完成'}</button></div>`;
-      fHtml += '<div class="filter-row">' + ['ALL', '高', '中', '低'].map(p => {
-        const label = p === 'ALL' ? '全部優先度' : (p === '高' ? '🔴 高優先' : (p === '中' ? '🟡 中優先' : '🟢 低優先'));
-        return `<button class="chip chip-cat ${todoFilter.priority === p ? 'active' : ''}" onclick="setTodoFilter('priority','${p}')">${label}</button>`;
-      }).join('') + '</div>';
-      document.getElementById('filters').innerHTML = `<div class="v7-tools"><button class="upload-cta" onclick="editTodo()">＋ 新增待辦</button><button class="chip ${todoFilter.mine?'active':''}" onclick="setTodoFilter('mine',${!todoFilter.mine})">只看我的待辦</button></div>`+fHtml;
+      const sections=[...new Set(data.items.map(i=>i.section))];
+      reviewTools(todoFilter,renderTodo,[
+        filterGroup('section','待辦分類','全部分類',sections),
+        filterGroup('priority','優先度','全部優先度',[['高','高優先'],['中','中優先'],['低','低優先']])
+      ],null,[['mine','我的'],['onlyPending','未完成']]);
 
       const filtered = data.items.map((item, idx) => ({ ...item, idx })).filter(i =>
         (todoFilter.section === 'ALL' || i.section === todoFilter.section) &&
@@ -580,31 +681,22 @@
         </div>
         <div class="money-summary-breakdown">
           <table aria-labelledby="expense-total-label"><tbody>
-            <tr><th scope="row">已記帳筆數</th><td>${data.items.length} 筆</td></tr>
-            <tr><th scope="row">全團人均</th><td>NT$ ${averageText}</td></tr>
+            <tr><th scope="row">已記帳<span>筆數</span></th><td>${data.items.length} 筆</td></tr>
+            <tr><th scope="row"><span>全團</span>人均</th><td>NT$ ${averageText}</td></tr>
           </tbody></table>
           <details class="expense-members" id="expense-members"${previousDetails?.open ? ' open' : ''}>
             <summary>個人已花費</summary><ul role="list">${memberRows}</ul>
           </details>
         </div>
       </section>`;
-      document.getElementById('top-panel').innerHTML = topHtml + `<div class="v7-tools"><button class="upload-cta" onclick="editExpense()">＋ 快速記帳</button></div>`;
+      document.getElementById('top-panel').innerHTML = `<div class="wardrobe-heading"><h2>已消費</h2><button type="button" class="upload-cta" onclick="editExpense()">＋ 快速記帳</button></div>` + topHtml;
       if (refocusSummary) document.querySelector('#expense-members > summary').focus({preventScroll: true});
 
-      const types = [];
-      data.items.forEach(i => { if (i.type && !types.includes(i.type)) types.push(i.type); });
-      let fHtml = '<div class="filter-row"><button class="chip ' + (expFilter.payer === 'ALL' ? 'active' : '') + '" onclick="setExpFilter(\'payer\',\'ALL\')">全部付款人</button>';
-      MEMBERS.forEach(m => { fHtml += `<button class="chip ${expFilter.payer === m ? 'active' : ''}" onclick="setExpFilter('payer','${escAttr(m)}')">${esc(m)} 付款</button>`; });
-      fHtml += '</div>';
-      if (types.length > 1) {
-        fHtml += '<div class="filter-row"><button class="chip chip-cat ' + (expFilter.type === 'ALL' ? 'active' : '') + '" onclick="setExpFilter(\'type\',\'ALL\')">全部類型</button>';
-        types.forEach(t => {
-          const st = getCatStyle(t);
-          fHtml += `<button class="chip chip-cat ${expFilter.type === t ? 'active' : ''}" style="--chip-bg:${st.bg};--chip-text:${st.text};--chip-active-bg:${st.activeBg};" onclick="setExpFilter('type','${escAttr(t)}')">${esc(t)}</button>`;
-        });
-        fHtml += '</div>';
-      }
-      document.getElementById('filters').innerHTML = fHtml;
+      const types=[...new Set(data.items.map(i=>i.type).filter(Boolean))];
+      reviewTools(expFilter,renderExpenses,[
+        filterGroup('payer','付款人','全部付款人',MEMBERS.map(m=>[m,m+' 付款'])),
+        filterGroup('type','消費類型','全部類型',types)
+      ],'payer');
 
       const filtered = data.items.filter(i => (expFilter.payer === 'ALL' || i.payer === expFilter.payer) && (expFilter.type === 'ALL' || i.type === expFilter.type));
       if(expFilter.payer!=='ALL'||expFilter.type!=='ALL')document.getElementById('filters').insertAdjacentHTML('beforeend',`<div class="v7-note">篩選小計 · ${filtered.length} 筆 · NT$ ${money(filtered.reduce((s,i)=>s+i.twd,0))}</div>`);
@@ -630,6 +722,7 @@
               <div class="exp-meta">付款：<strong>${esc(i.payer || '—')}</strong> · 分攤：${esc(i.split || '—')}</div>
             </div>
             <div class="exp-actions">${cardMenuButton('expenses',i.id,i.title)}</div>
+            ${attachmentStatus('expenses',i.id)}
             <div class="exp-money"><div class="price-main">NT$ ${money(i.twd)}</div>${i.cad > 0 ? `<div class="price-sub">$${i.cad.toLocaleString()} CAD</div>` : ''}</div>
           </article>`;
       }).join('') + '</div></section>').join('');
@@ -655,13 +748,23 @@
     }
 
     function setTripFilter(key, val) { tripFilter[key] = val; renderTripTab(); }
+    function tripMatchesStatus(id) {
+      if(tripFilter.schedule==='planned'&&!scheduledDays(id))return false;
+      if(tripFilter.schedule==='unplanned'&&scheduledDays(id))return false;
+      const vote=tripFilter.vote;
+      if(!vote||vote==='ALL')return true;
+      const choice=rec('votes',id+'-'+V7.memberId());
+      if(vote==='unvoted')return !choice||choice.deleted;
+      if(vote==='mine')return !choice?.deleted&&choice?.choice==='yes';
+      return vote==='everyone'&&voteCounts(id).yes===M.members.length;
+    }
     function getFilteredTripItems() {
       const data = cache[currentTab];
       if (!data) return [];
       return data.items.map((item, idx) => ({ ...item, idx })).filter(item =>
         (tripFilter.region === 'ALL' || item.regionShort === tripFilter.region) &&
         (tripFilter.category === 'ALL' || item.category === tripFilter.category) &&
-        (!tripFilter.onlyChecked || item.checked)
+        (!tripFilter.onlyChecked || item.checked) && tripMatchesStatus(item.id)
       );
     }
 
@@ -699,35 +802,25 @@
       const unit = TAB_CONFIG[currentTab].unit || '項';
       const amountCell = value => `<small>NT$</small> <span>${money(value).replace(/,/g, ',<wbr>')}</span>`;
       document.getElementById('top-panel').innerHTML = `
+        <div class="wardrobe-heading planning-heading"><h2>${esc(TAB_CONFIG[currentTab].label)}</h2><button type="button" class="upload-cta" onclick="editTrip('${currentTab}')">＋ 新增${esc(TAB_CONFIG[currentTab].label)}</button></div>
         <table class="planning-summary" aria-label="${esc(TAB_CONFIG[currentTab].label)}規劃統計">
           <colgroup><col><col><col></colgroup>
-          <thead><tr><th scope="col">已選</th><th scope="col">總金額</th><th scope="col">平均每人</th></tr></thead>
+          <thead><tr><th scope="col">已預排</th><th scope="col">總金額</th><th scope="col">平均每人</th></tr></thead>
           <tbody><tr>
             <td>${selected.length} <small>${esc(unit)}</small></td>
             <td>${amountCell(totalTwd)}</td>
             <td>${amountCell(totalTwd / 4)}</td>
           </tr></tbody>
-        </table>${waiting?`<div class="v7-note">${waiting} 項待確認或換算，尚未計入金額</div>`:''}`;
+        </table>${waiting?`<div class="v7-note unpriced-items">${waiting} 項待確認或換算，尚未計入金額</div>`:''}`;
 
-      const regions = [], categories = [];
-      data.items.forEach(i => {
-        if (!regions.includes(i.regionShort)) regions.push(i.regionShort);
-        if ((tripFilter.region === 'ALL' || i.regionShort === tripFilter.region) && i.category && !categories.includes(i.category)) categories.push(i.category);
-      });
-      
-
-      let fHtml = '<div class="filter-row"><button class="chip ' + (tripFilter.region === 'ALL' ? 'active' : '') + '" onclick="setTripFilter(\'region\',\'ALL\')">全部地區</button>';
-      regions.forEach(r => { fHtml += `<button class="chip ${tripFilter.region === r ? 'active' : ''}" onclick="setTripFilter('region','${escAttr(r)}')">${esc(r)}</button>`; });
-      fHtml += `<button class="chip chip-checked ${tripFilter.onlyChecked ? 'active' : ''}" onclick="setTripFilter('onlyChecked',${!tripFilter.onlyChecked})">${tripFilter.onlyChecked ? '✓ 只看已選' : '只看已選'}</button></div>`;
-      if (categories.length > 1) {
-        fHtml += '<div class="filter-row"><button class="chip chip-cat ' + (tripFilter.category === 'ALL' ? 'active' : '') + '" onclick="setTripFilter(\'category\',\'ALL\')">全部類別</button>';
-        categories.forEach(c => {
-          const st = getCatStyle(c);
-          fHtml += `<button class="chip chip-cat ${tripFilter.category === c ? 'active' : ''}" style="--chip-bg:${st.bg};--chip-text:${st.text};--chip-active-bg:${st.activeBg};" onclick="setTripFilter('category','${escAttr(c)}')">${esc(c)}</button>`;
-        });
-        fHtml += '</div>';
-      }
-      document.getElementById('filters').innerHTML = `<div class="v7-tools"><button class="upload-cta" onclick="editTrip('${currentTab}')">＋ 新增${TAB_CONFIG[currentTab].label}</button></div>`+fHtml;
+      const regions=[...new Set(data.items.map(i=>i.regionShort).filter(Boolean))];
+      const categories=[...new Set(data.items.map(i=>i.category).filter(Boolean))];
+      reviewTools(tripFilter,renderTripTab,[
+        filterGroup('region','地區','全部地區',regions),
+        filterGroup('category','類別','全部類別',categories),
+        filterGroup('vote','旅伴意願','不限意願',[['everyone','大家都想去'],['mine','我想去'],['unvoted','我尚未投票']]),
+        filterGroup('schedule','總行程','不限安排',[['planned','已安排'],['unplanned','尚未安排']])
+      ],'region',[['onlyChecked','已預排']]);
 
       if (!filtered.length) { document.getElementById('app').innerHTML = '<div class="state-box">這個篩選條件下目前沒有項目</div>'; return; }
 
@@ -735,7 +828,7 @@
       filtered.forEach(i => { if (!grouped[i.region]) grouped[i.region] = []; grouped[i.region].push(i); });
       let html = '';
       for (const [region, list] of Object.entries(grouped)) {
-        html += `<div class="region-section"><div class="region-header"><h2 class="region-title"><span class="region-dot"></span>${esc(shortRegionName(region))}</h2><span class="region-count">已選 ${list.filter(i => i.checked).length} / ${list.length}</span></div><div class="card-grid">`;
+        html += `<div class="region-section"><div class="region-header"><h2 class="region-title"><span class="region-dot"></span>${esc(shortRegionName(region))}</h2><span class="region-count">已預排 ${list.filter(i => i.checked).length} / ${list.length}</span></div><div class="card-grid">`;
         list.forEach(item => {
           const hasImg = item.images.length > 0;
           const catSt = item.category ? getCatStyle(item.category) : null;
@@ -748,11 +841,11 @@
                 <div class="card-content trip-detail-trigger" role="button" tabindex="0" aria-label="查看${esc(item.name)}的詳細資訊" onclick="openTripLightbox(${item.idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openTripLightbox(${item.idx})}">
                   <div class="tags">${item.category ? `<span class="tag" style="background:${catSt.bg};color:${catSt.text};">${esc(item.category)}</span>` : ''}${item.nights ? `<span class="tag tag-night">${esc(item.nights)} 晚</span>` : ''}</div>
                   <h3 class="card-title">${esc(item.name)}</h3>
-                  <div class="trip-preview-meta">${esc(item.time || item.address || item.feature || '')}</div>${scheduledDays(item.id)?`<div class="scheduled-label">${esc(scheduledDays(item.id))}</div>`:''}
+                  <div class="trip-preview-meta">${esc(item.time || item.address || item.feature || '')}</div>${scheduledDays(item.id)?`<div class="scheduled-label">已排 ${esc(scheduledDays(item.id))}</div>`:''}
                   <div class="trip-card-bottom"><div class="trip-inline-price">${buildPriceHtml(item)}</div></div>
                 </div>
               </div>
-              <div class="trip-list-actions"><button class="select-btn ${item.checked ? 'checked' : ''}" aria-pressed="${item.checked}" onclick="onToggleTrip(${item.idx})">${item.checked ? '✓ 已加入' : '+ 加入'}</button></div>
+              <div class="trip-list-actions"><button class="select-btn ${item.checked ? 'checked' : ''}" aria-pressed="${item.checked}" onclick="onToggleTrip(${item.idx})">${item.checked ? '✓ 已預排' : '＋ 預排'}</button></div>
               </div>
             </article>`;
         });
@@ -788,25 +881,17 @@
     function renderWardrobe() {
       const items = cache.wardrobe || [];
       document.getElementById('top-panel').innerHTML = '<div class="wardrobe-heading"><h2>共享衣櫥</h2><button type="button" class="upload-cta" onclick="openUploadModal()">＋ 上傳我的衣服</button></div>';
-      const cats = [];
-      items.forEach(i => { if (i.category && !cats.includes(i.category)) cats.push(i.category); });
-
-      let fHtml = `<div class="filter-row"><button class="chip ${wFilter.owner === 'ALL' ? 'active' : ''}" onclick="setWFilter('owner','ALL')">全部衣服 (${items.length})</button>`;
-      MEMBERS.forEach(m => { fHtml += `<button class="chip ${wFilter.owner === m ? 'active' : ''}" onclick="setWFilter('owner','${escAttr(m)}')">${esc(m)} 帶的 (${items.filter(i => i.owner === m).length})</button>`; });
-      fHtml += `<button class="chip chip-checked ${wFilter.onlyBorrowed ? 'active' : ''}" onclick="setWFilter('onlyBorrowed',${!wFilter.onlyBorrowed})">🤝 ${esc(currentUser)}有借穿</button></div>`;
-      if (cats.length > 1) {
-        fHtml += '<div class="filter-row"><button class="chip chip-cat ' + (wFilter.cat === 'ALL' ? 'active' : '') + '" onclick="setWFilter(\'cat\',\'ALL\')">全部類別</button>';
-        cats.forEach(c => {
-          const st = getCatStyle(c);
-          fHtml += `<button class="chip chip-cat ${wFilter.cat === c ? 'active' : ''}" style="--chip-bg:${st.bg};--chip-text:${st.text};--chip-active-bg:${st.activeBg};" onclick="setWFilter('cat','${escAttr(c)}')">${esc(c)}</button>`;
-        });
-        fHtml += '</div>';
-      }
-      document.getElementById('filters').innerHTML = fHtml;
+      const cats=[...new Set(items.map(i=>i.category).filter(Boolean))];
+      const owners=MEMBERS.map(m=>[m,m+' 帶的 ('+items.filter(i=>i.owner===m).length+')']);
+      reviewTools(wFilter,renderWardrobe,[
+        filterGroup('owner','衣物擁有者','全部衣服 ('+items.length+')',owners),
+        filterGroup('cat','衣物類別','全部類別',cats)
+      ],'owner',[['onlyBorrowed','我有借穿']]);
 
       const list = items.filter(item => (wFilter.owner === 'ALL' || item.owner === wFilter.owner) && (wFilter.cat === 'ALL' || item.category === wFilter.cat) && (!wFilter.onlyBorrowed || (item.borrowers || []).includes(currentUser)));
       if (!list.length) { document.getElementById('app').innerHTML = items.length?`<div class="state-box">沒有符合條件的衣物。<button class="mini-btn" onclick="wFilter={owner:'ALL',cat:'ALL',onlyBorrowed:false};renderWardrobe()">清除篩選</button></div>`:'<div class="state-box">目前還沒有衣物，點上方「＋ 上傳我的衣服」來分享第一件吧！</div>'; return; }
 
+      const inBag = new Set(active('packing').filter(row=>row.owner===V7.memberId()&&row.clothingId).map(row=>row.clothingId));
       document.getElementById('app').innerHTML = '<div class="wardrobe-grid">' + list.map(item => {
         const catSt = getCatStyle(item.category);
         const isOwner = item.owner === currentUser;
@@ -831,19 +916,25 @@
                 <h3 class="card-title">${esc(item.name)}</h3>
                 ${item.note ? `<div class="meta-list"><div class="meta-item"><span class="meta-icon">📝</span><span>${esc(item.note)}</span></div></div>` : ''}
               </div>
-              <div><div class="w-borrowers">${borrowersHtml}</div><div class="w-footer">${footerHtml}</div></div>
+              <div><div class="w-borrowers">${borrowersHtml}</div>
+                ${inBag.has(item.id)?'<span class="in-my-packing">✓ 已加入行李</span>':''}
+                <div class="w-footer">${footerHtml}</div></div>
             </div>
           </article>`;
       }).join('') + '</div>';
     }
 
-    function showToast(msg,undoDelete) { const t = document.getElementById('toast'); const message=String(msg);const kind=/失敗|錯誤|無法|未儲存|請重新/.test(message)?'error':/正在|同步保存中|刪除中|處理中|上傳中|匯入中/.test(message)?'busy':/✓|成功|已保存|已更新|已同步|已儲存|已刪除|已移除/.test(message)?'success':'info';
+    function showToast(msg,undoDelete,duration) { const t = document.getElementById('toast'); const message=String(msg);const kind=/失敗|錯誤|無法|未儲存|請重新/.test(message)?'error':/正在|同步保存中|刪除中|處理中|上傳中|匯入中/.test(message)?'busy':/✓|成功|已保存|已更新|已同步|已儲存|已刪除|已移除/.test(message)?'success':'info';
       const paths={error:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3h.01"/>',busy:'<path d="M21 12a9 9 0 1 1-9-9"/>',success:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/>'};
       t.dataset.kind=kind;t.innerHTML='<span class="toast-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+paths[kind]+'</svg></span><span class="toast-message"></span>';t.querySelector('.toast-message').textContent=message.replace(/^✓\s*/, '');t.classList.add('show');clearTimeout(window._toastTimer);if(undoDelete){
         const button=document.createElement('button');button.className='mini-btn';button.textContent='復原';
-        button.onclick=undoDelete;t.append(button);
+        button.onclick=()=>{
+          if(button.disabled)return;
+          button.disabled=true;t.classList.remove('show');clearTimeout(window._toastTimer);
+          undoDelete();
+        };t.append(button);
       }
-      window._toastTimer=setTimeout(()=>t.classList.remove('show'),undoDelete?9000:kind==='error'?4000:2200); }
+      window._toastTimer=setTimeout(()=>t.classList.remove('show'),duration??(undoDelete?6500:kind==='error'?4000:2200)); }
     function showError(err) { document.getElementById('app').innerHTML = `<div class="state-box error">⚠️ ${esc(err.message || err)}</div>`; }
     function esc(str) { return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m])); }
     function escAttr(str) { return esc(String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')); }
@@ -895,7 +986,17 @@ function filterEdges(row){
  row.classList.toggle('more-right',row.scrollWidth>row.clientWidth+row.scrollLeft+1);
 }
 const filterBar=document.getElementById('filters');
-function updateFilterEdges(){filterBar.querySelectorAll('.filter-row').forEach(filterEdges)}
+function updateFilterEdges(){
+ filterBar.querySelectorAll('.filter-row').forEach(row=>{
+  // A refreshed ticket category rail should still show the active chip.
+  const activeChip=row.querySelector('.chip.active');
+  if(activeChip){
+   const chip=activeChip.getBoundingClientRect(),box=row.getBoundingClientRect();
+   if(chip.left<box.left||chip.right>box.right)row.scrollLeft+=chip.left-box.left-(box.width-chip.width)/2;
+  }
+  filterEdges(row);
+ });
+}
 filterBar.addEventListener('scroll',e=>{if(e.target.matches('.filter-row'))filterEdges(e.target)},true);
 new MutationObserver(updateFilterEdges).observe(filterBar,{childList:true,subtree:true});
 window.addEventListener('resize',updateFilterEdges);

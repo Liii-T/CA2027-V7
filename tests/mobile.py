@@ -147,19 +147,19 @@ with sync_playwright() as pw:
         delay=run('window.intervalMs')
         assert seconds*1000-2000<delay<=seconds*1000,delay
     run("switchTab('exp');window.kept=document.querySelector('.trip-list-card');V7.sync(true)")
-    interval(120)
+    interval(30)
     assert run("!!kept&&kept===document.querySelector('.trip-list-card')")
     data['seq']=4
     events.append(dict(events[-1],seq=4,time=run('Date.now()'),opId='op-y'))
     run("V7.sync(true)")
     interval(30)
-    for seconds in (900,30):
+    for seconds in (300,30):
         page.once('dialog',lambda dialog:dialog.accept())
         run("V7.toggleLowData()")
         interval(seconds)
     run("window.offset+=310000; V7.sync(true)")
-    interval(300)
-    print('Partial rendering and adaptive sync passed')
+    interval(30)
+    print('Partial rendering, foreground and low data intervals passed')
     # Lose the server reply after commit and restart with a persisted queue.
     page=browser.new_page(service_workers='block')
     page.set_default_timeout(5000)
@@ -228,17 +228,22 @@ with sync_playwright() as pw:
     assert run("V7.data().records.exp.exp.note")== '行動版'
     print('Atomic recovery, offline update, reconnect and lost mutation reply passed')
     upload="V7.upload('tickets','t',new File(['%PDF-'],'test.pdf',{type:'application/pdf'}))"
-    assert '重試' in run(upload+'.catch(e=>e.message)')
+    # The form returns after the atomic local save, before the upload.
+    assert run(upload)
+    page.wait_for_function("V7.pendingAttachment('tickets','t')?.state==='retry'&&!V7.syncing")
+    pending_id=run("V7.pendingAttachment('tickets','t').opId")
+    assert len(uploads)==1 and pending_id==uploads[0]['opId']
     page.reload()
     page.wait_for_function(ready)
-    run(upload)
-    assert all(uploads[0][k]==uploads[1][k] for k in ['fileId','opId'])
+    run("id=>V7.pendingAction(id,'retry')",pending_id)
+    page.wait_for_function("!V7.pendingAttachment('tickets','t')&&!V7.syncing")
+    assert len(uploads)==2 and all(uploads[0][k]==uploads[1][k] for k in ['fileId','opId','base64'])
     run("V7.toggleTicket('t')")
     assert not run("V7.hasTicket('t')")
     run("V7.toggleTicket('t')")
     assert run("V7.hasTicket('t')")
     run("""async()=>{const k='private:file:'+V7.data().records.tickets.t.fileId;
-      const f=await CAStore.get(k);f.blob=new Blob(['xxxxx'],{type:'application/pdf'});
+      const f=await CAStore.get(k);f.bytes=new TextEncoder().encode('xxxxx').buffer;
       await CAStore.put(k,f)}""")
     page.reload()
     page.wait_for_function(ready)
