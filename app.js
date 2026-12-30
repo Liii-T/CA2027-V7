@@ -277,11 +277,6 @@
       renderTickets();
     }
 
-    function ticketSource(t) {
-      if (['drive','sheet'].includes(t.origin) || t.id.startsWith('drive-ticket-')) return '雲端導入';
-      if (t.origin === 'app' && t.uploader && t.uploader !== '—') return t.uploader;
-      return '待確認';
-    }
     async function toggleTicketCopy(id,button) {
       if (V7.busy) {showToast('正在處理檔案，請稍後再試');return}
       button.disabled=true;
@@ -346,7 +341,6 @@
             </button></div>` : ''}
             ${t.note ? `<div class="meta-list"><div class="meta-item"><span class="meta-icon">📝</span><span style="white-space:pre-line;">${esc(t.note)}</span></div></div>` : ''}
             <div class="ticket-hints">
-              <span>來源：${esc(ticketSource(t))}${t.createdAt ? ' · ' + esc(t.createdAt) : ''}</span>
               <span>${esc(ticketDays(t.id)||'尚未綁定行程或住宿')}</span>
             </div>
             ${pending?attachmentStatus('tickets',t.id):''}
@@ -422,8 +416,8 @@
       return { days, byKey };
     }
 
-    let calendarExpanded = false;
-    try { calendarExpanded = localStorage.getItem('ca2027.calendar') === 'month'; } catch {}
+    // Start each visit with the full calendar. A manual collapse survives re-renders.
+    let calendarExpanded = true;
     function centerCalendarDay() {
       const strip = document.getElementById('trip-dates');
       const day = strip?.querySelector('.selected');
@@ -433,7 +427,6 @@
     reviewNarrow.addEventListener('change',centerCalendarDay);
     function toggleCalendar(button) {
       calendarExpanded = !calendarExpanded;
-      try { localStorage.setItem('ca2027.calendar',calendarExpanded?'month':'strip'); } catch {}
       button.closest('.cal-card').classList.toggle('is-compact',!calendarExpanded);
       button.setAttribute('aria-expanded',String(calendarExpanded));
       button.querySelector('span').textContent=calendarExpanded?'收合月曆':'展開月曆';
@@ -472,6 +465,12 @@
       return `<button type="button" class="plan-thumb-btn" aria-label="查看${esc(photo.name)}的照片" onclick="openPlanPhoto('${escAttr(plan.id)}',this)"><span class="plan-thumb-fallback" aria-hidden="true">${fallback}</span><img class="plan-thumb" src="${esc(photo.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" draggable="false" onerror="this.hidden=true"></button>`;
     }
 
+    const itinerarySlots = [
+      {slot:'早', label:'早上', period:'morning', icon:'<path d="M2.5 16h19M5.5 20h13M6 16a6 6 0 0 1 12 0M12 3v3m-8 2 2 2m14-2-2 2"/>'},
+      {slot:'午', label:'中午', period:'afternoon', icon:'<circle cx="12" cy="12" r="4.5"/><path d="M12 1.5V4m0 16v2.5M1.5 12H4m16 0h2.5M4.5 4.5l1.8 1.8m11.4 11.4 1.8 1.8M4.5 19.5l1.8-1.8M17.7 6.3l1.8-1.8"/>'},
+      {slot:'晚', label:'晚上', period:'evening', icon:'<path d="M20.8 14.5A9.2 9.2 0 0 1 9.5 3.2a9.2 9.2 0 1 0 11.3 11.3ZM17.5 3v5M15 5.5h5"/>'}
+    ];
+
     function renderItinerary() {
       const data = cache.itinerary;
       if (!data || !data.days.length) {
@@ -494,7 +493,7 @@
 
         calGridHtml += `
           <div class="cal-cell trip-day ${isSel ? 'selected' : ''}"
-               style="background:${st.bg};color:${st.text};" aria-label="${cell.d} 週${'日一二三四五六'[index%7]} ${esc(info.display)}"
+               style="background:${st.bg};--day-tone:${st.text};color:var(--day-tone);" aria-label="${cell.d} 週${'日一二三四五六'[index%7]} ${esc(info.display)}"
                role="button" tabindex="0" aria-pressed="${isSel}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectCalendarDay('${cell.key}')}" onclick="selectCalendarDay('${cell.key}')">
             <div class="cal-short-day" aria-hidden="true">
               <span>${'日一二三四五六'[index%7]}</span><strong>${cell.d}</strong>
@@ -529,11 +528,8 @@
       const dayPlan = plannerMap[selectedDayKey] || [];
       const focusId = autoCurrentPlan(selectedDayKey);
 
-      const slotsHtml = ['早', '午', '晚'].map(slot => {
+      const slotsHtml = itinerarySlots.map(({slot,label,period,icon}) => {
         const slotItems = dayPlan.map((it, idx) => ({ ...it, idx })).filter(it => it.slot === slot);
-        const pillCls = slot === '早' ? 'slot-morning' : (slot === '午' ? 'slot-afternoon' : 'slot-evening');
-        const label = slot === '早' ? '🌅 早' : (slot === '午' ? '☀️ 午' : '🌙 晚');
-
         const cardsHtml = slotItems.length
           ? slotItems.map(it => `
               <div class="it-card ${it.state==='cancelled'?'plan-cancelled':it.state==='done'?'plan-completed':it.id===focusId?'plan-current':''}" data-plan-index="${it.idx}" data-plan-id="${esc(it.id)}">
@@ -554,13 +550,18 @@
           : `<div class="slot-empty">尚未安排行程</div>`;
 
         return `
-          <div class="slot-block" data-slot="${slot}">
+          <section class="slot-block" data-slot="${slot}" aria-labelledby="day-${period}">
             <div class="slot-block-head">
-              <span class="slot-pill ${pillCls}">${label}</span>
-              <button class="slot-add-btn" onclick="openAddSheet('${slot}')">＋ 新增</button>
+              <h3 id="day-${period}" class="slot-pill slot-${period}">
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>
+                ${label}
+              </h3>
+              <button type="button" class="slot-add-btn" aria-label="新增${label}行程" onclick="openAddSheet('${slot}')">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>新增
+              </button>
             </div>
             <div class="slot-drop-list">${cardsHtml}</div>
-          </div>`;
+          </section>`;
       }).join('');
 
       document.getElementById('app').innerHTML = `
@@ -827,7 +828,7 @@
               <div class="trip-list-main">
                 ${hasImg ? `<button type="button" class="thumb-wrap trip-photo-trigger" aria-label="查看${esc(item.name)}的照片" onclick="openTripPhotos('${currentTab}','${escAttr(item.id)}',0,this)"><img class="thumb" src="${esc(item.images[0])}" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none';this.parentElement.classList.add('thumb-missing')">${item.images.length > 1 ? `<span class="thumb-badge">${item.images.length} 張</span>` : ''}${tripCardReactions(item.id)}</button>` : `<div class="thumb-wrap thumb-missing"><span>${currentTab==='food'?'🍽️':currentTab==='hotel'?'🏠':'✧'}</span>${tripCardReactions(item.id)}</div>`}
                 <div class="card-content trip-detail-trigger" role="button" tabindex="0" aria-label="查看${esc(item.name)}的詳細資訊" onclick="openTripLightbox(${item.idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openTripLightbox(${item.idx})}">
-                  ${scheduled?`<div class="scheduled-label">已排 ${esc(scheduled)}</div>`:''}
+                  ${scheduled?`<div class="scheduled-label"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="#218547"/><path d="m4.2 8.1 2.5 2.5 5.1-5.2" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>已排 ${esc(scheduled)}</div>`:''}
                   <div class="tags">${item.category ? `<span class="tag" style="background:${catSt.bg};color:${catSt.text};">${esc(item.category)}</span>` : ''}${item.nights ? `<span class="tag tag-night">${esc(item.nights)} 晚</span>` : ''}</div>
                   <h3 class="card-title">${esc(item.name)}</h3>
                   <div class="trip-preview-meta">${esc(item.time || item.address || item.feature || '')}</div>

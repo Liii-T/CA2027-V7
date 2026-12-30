@@ -341,16 +341,44 @@ body .topbar .subnav .tab-btn {min-height:40px}
  body .topbar .subnav .tab-btn {font-size:12px;padding-inline:2px}
  body .topbar #global-user-btn {max-width:75px;padding-inline:6px;min-height:44px}
 }
-body .v7-sync-cluster {gap:0}
 body .v7-sync-cluster .sync-btn, body .modal-card .form-close,body .v7-sync-cluster .v7-status-button {
  min-height:44px;min-width:44px;height:44px;justify-content:center;
 }
-body .v7-sync-cluster .sync-btn {width:44px}
+/* One compact control with separate status details and manual sync targets. */
+body .v7-sync-cluster {
+ gap:0; align-items:center; border-radius:23px; background:var(--surface);
+ box-shadow:inset 0 0 0 1px var(--line);
+}
+body .v7-sync-cluster .sync-btn { width:44px; background:transparent; border:0; }
+body .v7-sync-cluster .v7-status-button {
+ flex-direction:column; align-items:center; gap:1px; height:auto;
+ min-width:52px; padding:5px 0 5px 10px; line-height:1.22;
+ color:var(--text-sub); border-radius:22px 0 0 22px;
+}
+body .v7-sync-cluster .v7-status-button::before { content:none; }
+body .v7-sync-cluster .v7-status-button b { color:inherit; font-size:11.5px; font-weight:600; }
+body .v7-sync-cluster .v7-status-button small {
+ color:var(--text-muted); font-size:11px; font-weight:500; font-variant-numeric:tabular-nums;
+}
+body .v7-sync-cluster [data-status=busy] { color:var(--primary); }
+body .v7-sync-cluster :is([data-status=offline],[data-status=retry],[data-status=pending]) { color:var(--amber); }
+body .v7-sync-cluster [data-status=error] { color:var(--danger); }
+body .v7-sync-cluster button:focus-visible { outline:2px solid var(--primary); outline-offset:1px; }
+@media (max-width:359px) {
+ body .topbar-row #global-user-name, body .topbar-row .user-badge-btn > .ui-icon { display:none; }
+ body .topbar-row .user-badge-btn { width:44px; height:44px; justify-content:center; padding:0; }
+}
+@media (max-width:520px) {
+ .large-type .topbar-row .brand-copy .trip-subtitle { white-space:normal; }
+ .large-type .topbar-row .user-badge-btn > .ui-icon { display:none; }
+ .large-type .topbar-row .user-badge-btn { width:44px; height:44px; justify-content:center; padding:0; }
+ .large-type .topbar-row>.mobile-brand .brand-icon { display:none; }
+ .large-type .v7-sync-cluster .v7-status-button { padding-block:4px; }
+ .xl-type .topbar-row { display:flex; flex-wrap:wrap; row-gap:4px; }
+ .xl-type .topbar-row > .topbar-actions { margin-inline-start:auto; }
+}
 body .v7-sync-cluster .sync-btn.syncing .ui-icon {animation:ca-sync-turn 1.4s linear infinite reverse;transform-origin:center}
 body .v7-sync-cluster .sync-text {position:absolute;overflow:hidden;width:1px;height:1px;clip-path:inset(50%);white-space:nowrap}
-body .sync-attention {display:grid;place-items:center;font-size:12px;font-weight:750;border-radius:50%;background:var(--danger);color:#fff;width:18px;height:18px}
-body .sync-quantity {font-size:12px;font-variant-numeric:tabular-nums;font-weight:650}
-body .offline-symbol {color:#6a6974}
 body .v7-gate .v7-person[aria-busy=true] {opacity:1}
 body .v7-gate .v7-person[aria-busy=true] .v7-avatar {position:relative;isolation:isolate}
 body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
@@ -386,6 +414,12 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
 .cal-short-day, .cal-week-label, .month-toggle, .ticket-short { display:none; }
 .cal-card .cal-top { display:flex; flex-flow:row wrap; align-items:center; gap:0 10px; }
 .cal-title { margin:0 auto 0 0; }
+.cal-card .cal-cell-top { flex-direction:column; align-items:flex-start; }
+:root:not(.large-type) .cal-card .cal-cell.selected .cal-cell-top > span:first-child {
+  padding-inline:0; margin-inline:0; width:100%; text-align:center;
+}
+.cal-card .cal-cell.selected { border-color:transparent; box-shadow:inset 0 0 0 2px currentColor; }
+.cal-card .cal-cell.selected .cal-cell-top > span:first-child { background:var(--day-tone); }
 .cal-card .today-btn { min-height:44px; min-width:46px; padding:0; background:transparent; }
 .cal-card .today-btn span { display:block; padding:6px 11px; border-radius:10px; background:var(--pill-bg); font-size:13px; line-height:1.35; }
 .cal-card .v7-clock .v7-clock-date { font-size:12px; color:var(--text-sub); white-space:nowrap; }
@@ -394,7 +428,28 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
 .day-board .plan-card-menu .record-menu-button { width:44px; height:44px; }
 .day-board .plan-card-tools { width:44px; flex-basis:44px; }
 .day-board .plan-card-heading > .it-card-content { min-height:44px; }
-.day-board .slot-block { margin-top:6px; }
+/* Keep the slot itself as the drop target, including the heading and empty space. */
+.day-board .slot-block {
+  padding:0 8px 8px; margin:10px 0 0; border:0; border-radius:16px;
+  background:var(--slot-bg); color:var(--text);
+}
+.day-board [data-slot="早"] { --slot-bg:#fff6e6; --slot-tone:#84500e; }
+.day-board [data-slot="午"] { --slot-bg:#edf5ff; --slot-tone:#285995; }
+.day-board [data-slot="晚"] { --slot-bg:#f3effd; --slot-tone:#65488f; }
+.day-board .slot-block-head { margin:0; min-height:44px; }
+.day-board .slot-pill {
+  margin:0; padding:0 5px; gap:7px; background:transparent;
+  color:var(--slot-tone); font-size:15px; font-weight:700; line-height:1.35;
+}
+.day-board .slot-add-btn { gap:3px; padding:0 6px; color:var(--slot-tone); }
+.day-board .slot-block .it-card:not(.plan-cancelled,.plan-completed,.plan-current) {
+  background:var(--surface); border-color:#18181b0c;
+}
+.day-board .slot-drop-list .it-card:last-child { margin-bottom:0; }
+.day-board .slot-empty {
+  min-height:44px; padding:8px 12px; background:#ffffff99;
+  border:1px dashed #18181b24; color:var(--text-sub);
+}
 .plan-ticket-list { display:grid; gap:8px; }
 .plan-ticket-list button { display:flex; align-items:center; justify-content:space-between; gap:10px; text-align:left; padding:12px; background:#f5f5f7; border:0; border-radius:12px; }
 .plan-ticket-list strong { display:block; font-size:15px; overflow-wrap:anywhere; }
@@ -405,11 +460,21 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
   .cal-card .v7-clock { margin-bottom:2px; padding-bottom:8px; gap:14px; }
   .cal-card .v7-clock-cell { column-gap:3px; }
   .cal-card .cal-top { margin-bottom:4px; }
+  .cal-card .cal-top { column-gap:7px; }
   .cal-card .month-toggle {
-    display:inline-flex; align-items:center; justify-content:center; gap:3px; min-height:44px;
-    background:transparent; border:0; padding:0 2px; font-size:13px; font-weight:650; color:var(--primary);
+    position:relative; isolation:isolate; display:inline-flex; align-items:center; justify-content:center;
+    gap:4px; min-height:44px; background:transparent; border:0; padding:10px 9px 10px 11px;
+    font-size:13px; font-weight:600; line-height:1.35; color:var(--primary);
   }
+  .cal-card .month-toggle::before {
+    content:""; position:absolute; inset:6px 0; z-index:-1; border-radius:10px;
+    background:#eef5ff; background:color-mix(in srgb,var(--primary) 8%,white);
+  }
+  .cal-card .month-toggle:active::before { background:#dceaff; }
   .month-toggle[aria-expanded=true] svg { transform:rotate(180deg); }
+  @media (prefers-reduced-motion:no-preference) {
+    .month-toggle svg { transition:transform .2s var(--m-ease); }
+  }
   .cal-card.is-compact :is(.cal-weekdays,.empty,.cal-cell-top,.cal-city,.cal-count) { display:none; }
   .cal-card.is-compact .cal-grid {
     display:grid; grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:max-content; gap:5px;
@@ -418,34 +483,32 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
   .cal-card.is-compact .cal-grid::-webkit-scrollbar { display:none; }
   .cal-card.is-compact .cal-cell.trip-day {
     min-width:4.5rem; min-height:68px; border:0; border-radius:12px; padding:6px; justify-content:center;
-    color:var(--ink) !important; background:#f5f5f7 !important; scroll-snap-align:center;
+    scroll-snap-align:center;
   }
   .cal-card.is-compact .trip-day:nth-child(1 of .trip-day) { scroll-snap-align:start; }
   .cal-card.is-compact .trip-day:nth-last-child(1 of .trip-day) { scroll-snap-align:end; }
-  .cal-card.is-compact .cal-cell.trip-day.selected { background:var(--ink) !important; color:white !important; box-shadow:none; }
   .cal-card.is-compact .cal-cell.trip-day:focus-visible { outline:2px solid var(--primary); outline-offset:-2px; }
   .cal-card.is-compact .cal-short-day { display:grid; justify-items:center; gap:3px; font-size:0.75rem; line-height:1.25; text-align:center; }
   .cal-short-day strong { font-size:0.9375rem; font-weight:700; font-variant-numeric:tabular-nums; }
   .cal-short-day .cal-destination { font-weight:550; max-width:9em; overflow-wrap:anywhere; text-wrap:balance; }
-  .cal-cell:not(.selected) .cal-short-day > span { color:var(--text-sub); }
+  .cal-cell.selected .cal-short-day > span { font-weight:700; }
   .cal-card:not(.is-compact) .cal-cell { padding-inline:3px; }
   .cal-card:not(.is-compact) .cal-cell-top { font-size:11px; }
   .day-board { padding:12px; }
-  .day-board .day-board-head { margin-bottom:4px; padding-bottom:8px; }
+  .day-board .day-board-head { margin:0; padding:0; border-bottom:0; }
 }
 @media (max-width:760px) and (max-height:650px) {
   .main[data-view=itinerary] { gap:8px; padding-top:8px; }
   .cal-card.is-compact { padding-block:8px; }
   .cal-card.is-compact .cal-cell.trip-day { min-height:62px; padding-block:4px; }
   .cal-card.is-compact .v7-clock { padding-bottom:5px; margin:0; }
-  .day-board .slot-block .slot-block-head { margin-bottom:2px; }
+  .day-board .slot-block { margin-top:8px; }
 }
 @media (max-width:360px) {
   .cal-card .v7-clock { gap:10px; }
   .cal-card .v7-clock .v7-clock-date { font-size:11.5px; }
   .cal-card:not(.is-compact) .cal-cell { padding-inline:2px; }
   .cal-card:not(.is-compact) .cal-grid { gap:3px; }
-  .cal-card:not(.is-compact) .cal-cell.selected .cal-cell-top > span:first-child { padding-inline:2px; margin-inline:-2px; }
 }
 
 /* Magnified text needs more room than the fixed month columns can provide.
@@ -499,8 +562,7 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
 .main[data-card-layout=grid] .ticket-head .tag { padding:1px 4px; font-size:11.5px; }
 .main[data-card-layout=grid] .ticket-head .ticket-date { padding:0; background:none; color:var(--text-sub); font-variant-numeric:tabular-nums; }
 .main[data-card-layout=grid] .ticket-head .ticket-short { display:inline; }
-.main[data-card-layout=grid] .ticket-head .ticket-full,
-.main[data-card-layout=grid] .ticket-hints > span:first-child { display:none; }
+.main[data-card-layout=grid] .ticket-head .ticket-full { display:none; }
 .main[data-card-layout=grid] .ticket-card .ticket-pnr { width:100%; gap:4px; padding:6px; }
 .main[data-card-layout=grid] .ticket-card .card-title { line-height:1.4; }
 .main[data-card-layout=grid] .ticket-card .ticket-actions { gap:6px; padding-top:8px; }
@@ -670,7 +732,8 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
 .trip-list-card .trip-list-actions .select-btn { min-height: 44px; }
 .trip-list-card .trip-list-actions .select-btn:not(.checked) { background: var(--pill-bg); color: var(--ink); }
 .trip-list-card .scheduled-label, .trip-preview-meta { font-size: 12px; }
-.trip-list-card .scheduled-label { margin: 0 0 5px; line-height: 1.4; font-weight: 650; }
+.trip-list-card .scheduled-label { display: flex; align-items: flex-start; gap: 4px; margin: 0 0 5px; line-height: 1.4; font-weight: 650; }
+.trip-list-card .scheduled-label svg { flex: none; width: 14px; height: 14px; margin-top: calc(.7em - 7px); }
 @media (max-width: 460px) {
   .main[data-card-layout] { column-gap: 6px; }
   .review-tools :is(.quick-toggle,.quick-select,.open-filters) { font-size: 12px; padding-inline: 9px; }
@@ -686,21 +749,66 @@ body .v7-gate .v7-person[aria-busy=true] .v7-avatar::after {
   .trip-list-main { gap: 8px; }
 }
 
-/* Planning controls sit on the page. Reserve white surfaces for the records. */
+/* Planning filters and layout share one toolbar. The summary spans its own row
+   so long region names and the clear action don't squeeze the view buttons. */
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) {
+  --toolbar-bg: var(--plan-toolbar, #e6e6ec);
+  --toolbar-line: var(--plan-toolbar-line, #d8d8e1);
+  column-gap: 0;
+}
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) > #filters:not(:empty) { display: contents; }
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) :is(.review-tools,#review-layout) {
+  grid-row: 2;
+  align-self: stretch;
+  padding: 4px;
+  margin: 2px 0 14px;
+  background: var(--toolbar-bg);
+  border: 1px solid var(--toolbar-line);
+}
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #filters .review-tools {
+  grid-column: 1;
+  gap: 4px;
+  border-radius: 16px 0 0 16px;
+  border-right: 0;
+  padding-right: 0;
+}
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #review-layout {
+  border-radius: 0 16px 16px 0;
+  border-left: 0;
+  gap: 0;
+}
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #review-layout::before {
+  content: ''; height: 24px; width: 1px; background: var(--text-sub); opacity: .22; margin-right: 6px;
+}
 .main:is([data-view=exp],[data-view=food],[data-view=hotel]) .review-tools :is(.quick-select,.quick-toggle,.open-filters) {
-  border: 0; color: var(--text-sub); background: transparent; font-weight: 550; padding-inline: 7px;
+  border: 0; border-radius: 11px; color: var(--ink); background: transparent; padding-inline: 10px;
+  font-size: 13px; font-weight: 600;
 }
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) .review-tools :is(.is-filtered,[aria-pressed=true]) {
-  color: var(--primary); background: #e4efff; font-weight: 650;
-}
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #review-layout { background: transparent; }
 .main:is([data-view=exp],[data-view=food],[data-view=hotel]) #review-layout button {
-  background: transparent; box-shadow: none; color: var(--text-sub);
+  color: var(--text-sub); box-shadow: none; border-radius: 11px;
 }
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #review-layout [aria-pressed=true] {
-  color: var(--ink); background: #e5e5eb; border-radius: 13px;
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #review-layout svg {
+  width: 18px; height: 18px; opacity: 1;
 }
-.main:is([data-view=exp],[data-view=food],[data-view=hotel]) > :is(#filters,#review-layout) { margin-bottom: 15px; }
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) :is(.review-tools .quick-select, #review-layout [aria-pressed=true]) {
+  background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px #18181b18;
+}
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #filters .review-tools :is(.is-filtered,[aria-pressed=true]) {
+  color: white; background: var(--primary);
+}
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) #filters:has(.review-scope) .open-filters { color: var(--primary); }
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) .quick-select span { white-space: normal; overflow-wrap: anywhere; }
+.main:is([data-view=exp],[data-view=food],[data-view=hotel]) .review-scope {
+  grid-column: 1 / -1; justify-content: space-between; padding-left: 6px; margin: -12px 0 6px;
+}
+@media (max-width: 389px) {
+  .main:is([data-view=exp],[data-view=food],[data-view=hotel]) .review-tools :is(.quick-select,.quick-toggle,.open-filters) {
+    font-size: 12px; padding-inline: 7px;
+  }
+}
+@media (min-width: 330px) {
+  .main:is([data-view=exp],[data-view=food],[data-view=hotel]) .open-filters span { display: inline; }
+}
 #app .trip-list-card .card-title { font-size: 16px; line-height: 1.38; font-weight: 700; color: var(--ink); }
 #app .trip-list-card { border-color: #e4e4ea; box-shadow: 0 2px 4px #18181b08; }
 @media (min-width: 375px) {

@@ -12,7 +12,8 @@ record = dict(name='測試', rev=1, seq=1, region='溫哥華', category='測試'
               feature='', note='', cad=76, twd=1745, rating='', images=[], linkUrl='', checked=False)
 records = {k:{k:dict(record,id=k)} for k in ('exp','food','hotel')}
 records['hotel']['hotel'].update(nights='',checkIn='',checkOut='',checkInTime='',checkOutTime='',ticketIds=[])
-records['tickets']={'t':dict(id='t',rev=1,seq=1,title='測試票',uploader='m1',origin='drive',fileId='',category='其他',date='',note='',bookingCode='',createdAt='')}
+records['tickets']={'t':dict(id='t',rev=1,seq=1,title='測試票',uploader='m1',origin='drive',fileId='upload-a',category='其他',date='',note='',bookingCode='',createdAt='2026-12-09 10:05:23')}
+records['files']={'upload-a':dict(id='upload-a',size=5,mime='application/pdf',fileRevision='r0',rev=1,seq=1)}
 records['todo']={'a':dict(id='a',deleted=False,rev=1,seq=1,title='A',section='tasks',priority='中',owner='m1',due='',budget='',note='',linkUrl='',done=False)}
 events = [dict(seq=i, actor=actor, opId=op, kind='exp', action='修改', title=title, time=1)
           for i,actor,op,title in [(1,'sheet','sheet-1','試算表異動'),(2,'m1','drive-import-a','自動導入'),(3,'m2','op-x','旅伴異動')]]
@@ -55,7 +56,16 @@ with sync_playwright() as pw:
     history=page.inner_text('#v7-settings-body')
     assert '旅伴異動' in history and '試算表異動' not in history and '自動導入' not in history
     run("V7.closeSettings();switchTab('tickets')")
-    assert '來源：雲端導入' in page.inner_text('#app')
+    for layout in ['list','grid']:
+        page.click('[data-layout="'+layout+'"]')
+        card = page.locator('.ticket-card')
+        text = card.inner_text()
+        assert '來源' not in text and '雲端導入' not in text and '10:05' not in text
+        assert '尚未綁定行程或住宿' in text
+        card.locator('[data-card-menu]').click()
+        assert page.inner_text('#record-action-summary') == '上傳時間 2026-12-09 10:05'
+        assert '雲端導入' not in page.inner_text('#record-action-menu')
+        page.keyboard.press('Escape')
     run("switchTab('exp');editTrip('exp','exp')")
     page.fill('#vf-cad','80')
     assert page.input_value('#vf-twd')=='1837'
@@ -86,7 +96,7 @@ with sync_playwright() as pw:
     page.wait_for_function("document.querySelector('.todo-check').getAttribute('aria-pressed')==='true'")
     assert run("kept===document.querySelector('.todo-card') && kept.classList.contains('done')")
     assert not errors,errors
-    print('Mobile quote, payload, close guard, history, source, food and hotel votes passed')
+    print('Mobile quote, payload, close guard, history, ticket metadata, food and hotel votes passed')
     # A text edit may be retried over an unrelated change, never over another note.
     for overlap in (False,True):
         page=browser.new_page(service_workers='block')

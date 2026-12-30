@@ -502,31 +502,50 @@ const V7=(()=>{
  async function leave(){if(!ownsPage()||busy)return;if(queue.length){notice('有待同步變更，請先同步或在待同步管理中明確撤銷。');return}if(session&&!CAApi.online){notice('請連線後登出，才能撤銷伺服器登入憑證。');return}if(session&&!confirm('切換身分會清除私人離線資料，雲端資料不受影響。'))return;setBusy(true);try{await resetPrivate();renderGate()}finally{setBusy(false)}}
  async function enterGuest(){if(!ownsPage()||busy||session||access()!=='locked')return;const held=await CAStore.get('private:recovery');if(queue.length||held?.queue?.length){notice('請先處理待同步資料，再切換訪客。');return}setBusy(true);try{await resetPrivate();let p;try{p=await CAApi.request('public');await CAStore.put('public:content',p)}catch(e){if(!['OFFLINE','TRANSPORT'].includes(e.code))throw e;p=await CAStore.get('public:content');if(!p)throw e}setAccess('guest');$('v7-public-content').innerHTML=(p.items||[]).map(it=>`<article class="v7-public-card"><span class="tag">${H(it.category)}</span><h3>${H(it.title)}</h3><p>${H(it.description)}</p></article>`).join('')||'<div class="state-box">尚無公開旅遊資料。</div>'}catch(e){renderGate();notice(e.message)}finally{setBusy(false)}}
  function backToGate(){$('v7-public-content').replaceChildren();renderGate();if(CAApi.online)refreshGate()}
+ function syncState(){
+  const failed=queue.some(op=>op.failure);
+  const retry=lastError&&['BUSY','TRANSPORT','TIMEOUT','OFFLINE'].includes(lastErrorCode);
+  if(conflict)return ['error','同步衝突'];
+  if(failed)return ['error','同步失敗'];
+  if(!CAApi.online)return ['offline','離線'];
+  if(syncing)return ['busy',activeAttachment?'上傳中':'同步中'];
+  if(lastError)return retry?['retry','待重試']:['error','同步失敗'];
+  if(queue.length||refreshPending||!lastSync)return ['pending','待同步'];
+  return ['ok',CAApi.demo?'本機示意':health?.testOnly?'測試已同步':'已同步'];
+ }
  function status(){
   if(!isMember())return;
-  const failed=queue.find(op=>op.failure);
-  const needsAttention=conflict||failed||lastError&&!['BUSY','TRANSPORT','TIMEOUT','OFFLINE'].includes(lastErrorCode);
-  const mode=needsAttention?'error':!CAApi.online?'offline':queue.length?'pending':syncing?'busy':refreshPending||lastError?'pending':'ok';
-  const label=conflict?'同步衝突':mode==='offline'?'離線模式':lastError||failed?'同步失敗':syncing?'背景同步中':
-   mode==='pending'?'等待同步':CAApi.demo?'本機示意':health?.testOnly?'測試已同步':'已同步';
+  const [mode,label]=syncState();
+  const settingsLabel=$('v7-settings-sync-state');
+  if(settingsLabel)settingsLabel.textContent=label;
   const syncButton=document.querySelector('.sync-btn');
   syncButton?.classList.toggle('syncing',syncing);
   syncButton?.setAttribute('aria-busy',String(syncing));
-  const mark=mode==='offline'?'<svg class="offline-symbol" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m3 3 18 18M3 9q1.2-1 2.7-1.8M10 6q6-1 11 3M6 13q2-2 5-2m5 1 2 1M9 17q3-3 6 0M12 20h.01"/></svg>':
-   mode==='error'?'<span class="sync-attention" aria-hidden="true">!</span>':'';
-  const count=queue.length?`<span class="sync-quantity" aria-hidden="true">${Math.min(99,queue.length)}${queue.length>99?'+':''}</span>`:'';
-  const detail=[label,lastError,!CAApi.online?'目前離線':'',queue.length?queue.length+' 筆待同步':'',(CAApi.demo?'最後本機更新 ':'最後同步 ')+dateLabel(lastSync),'開啟設定與離線資料'].filter(Boolean).join(' · ');
-  const el=$('v7-status');
-  syncButton?.setAttribute('title','同步試算表 · '+label);
+  syncButton?.setAttribute('title','立即同步 · '+label);
   syncButton?.setAttribute('aria-describedby','v7-status');
-  if(el.firstElementChild?.getAttribute('aria-label')===detail&&el.firstElementChild.dataset.status===mode)return;
-  const hadFocus=el.contains(document.activeElement);
-  // No empty, focusable status button when there is no action to take.
-  const show=!!(mark||count);
-  const attrs=`data-status="${mode}" aria-label="${H(detail)}"`;
-  el.innerHTML=show?`<button type="button" class="v7-status-button" ${attrs} title="${H(detail)}" onclick="V7.openSettings(this)">${mark}${count}<b class="sync-text">${label}</b></button>`:
-   `<span class="sync-text" ${attrs}>${label}</span>`;
-  if(hadFocus)(el.querySelector('button')||syncButton)?.focus({preventScroll:true});
+  const date=new Date(lastSync);
+  const time=!lastSync?'':date.toDateString()===new Date().toDateString()
+   ?date.toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+   :(date.getMonth()+1)+'/'+date.getDate();
+  const count=queue.length;
+  const detail=[label,lastError,!CAApi.online&&mode!=='offline'?'目前離線':'',count?count+' 筆待同步':'',lastSync?(CAApi.demo?'最後本機更新 ':'最後同步 ')+dateLabel(lastSync):'尚未完成同步','開啟設定與離線資料'].filter(Boolean).join(' · ');
+  const el=$('v7-status');
+  const line=count?(count>99?'99+':count)+' 筆待傳':time;
+  let button=el.querySelector('button');
+  if(!button){
+   button=document.createElement('button');
+   button.type='button';
+   button.className='v7-status-button';
+   button.addEventListener('click',()=>openSettings(button));
+   el.replaceChildren(button);
+  }
+  if(button.getAttribute('aria-label')===detail&&button.dataset.status===mode&&button.dataset.line===line)return;
+  button.dataset.status=mode;
+  button.dataset.line=line;
+  button.title=detail;
+  button.setAttribute('aria-label',detail);
+  button.innerHTML='<b>'+H(label)+'</b>'+(line?'<small>'+H(line)+'</small>':'')+
+   (mode==='retry'?'<span class="sync-text">上次同步失敗，將自動重試</span>':'');
  }
  async function sync(manual=false,quiet=false,target=''){
   if(syncPromise){if(manual&&!quiet)syncNotice('正在同步，可繼續操作');return syncPromise}
@@ -590,7 +609,7 @@ const V7=(()=>{
      const previousUncertain=op.uncertain;
      if(op.photo){
       activeAttachment=op;
-      if(currentTab===op.edits[0].kind)updateViews();
+      if(currentTab===op.edits[0].kind)updateViews();else status();
       try{
        if(!op.photo.ready)await prepareQueuedPhoto(op);
       }catch(error){
@@ -663,7 +682,7 @@ const V7=(()=>{
      }finally{
       if(activeAttachment===op){
        activeAttachment=null;
-       if(run===epoch&&isMember()&&currentTab===op.edits[0].kind)updateViews();
+       if(run===epoch&&isMember()){if(currentTab===op.edits[0].kind)updateViews();else status()}
       }
      }
     }
@@ -1088,7 +1107,7 @@ const V7=(()=>{
   if(settingsInFront()&&(key||!$('v7-settings').contains(document.activeElement)))focusSettings(key);
  }
  function renderSettingsHome(){$('v7-settings-title').textContent='設定與離線資料';$('v7-settings-back').hidden=true;const pending=queue.length,unread=base.history.filter(e=>e.seq>seen&&e.actor!==actor()).length; const settingsBody=$('v7-settings-body'),previousScroll=settingsBody.scrollTop;const used=totalBytes(),keepStorage=settingsBody.querySelector('.local-storage-panel')?.open??used>=LIMIT*.8;
-  settingsBody.innerHTML=`<div class="v7-set-group"><div class="v7-set-row"><span><b>${H(session.member.label)}</b><small>${health?.pinRequired===false?'角色登入':'個人 PIN 已驗證'}${remember?' · 記住裝置':''}</small></span>${memberAvatar('settings')}</div><div class="v7-set-row"><span><b>${CAApi.online?'已連線':'離線模式'}</b><small>${CAApi.demo?'本機示意資料 · 最後更新':health?.testOnly?'隔離測試資料 · 最後同步':'Google Sheet · 最後同步'} ${H(dateLabel(lastSync))}</small></span><button class="mini-btn" data-settings-key="sync" onclick="V7.sync(true)" data-v7-busy>同步</button></div>${refreshPending&&!lastError?'<div class="v7-set-row"><p class="v7-note" role="status">正在更新雲端資料，目前顯示上次已確認的內容。</p></div>':''}${lastError?`<div class="v7-set-row"><p class="${lastErrorCode==='BUSY'?'v7-note':'v7-error'}" role="status">${H(lastError)}</p></div>`:''}${CAApi.settingsControl?`<button class="v7-action" data-settings-key="network" onclick="CAApi.settingsControl.activate()">${H(CAApi.settingsControl.label)} <span>›</span></button>`:''}</div>
+  settingsBody.innerHTML=`<div class="v7-set-group"><div class="v7-set-row"><span><b>${H(session.member.label)}</b><small>${health?.pinRequired===false?'角色登入':'個人 PIN 已驗證'}${remember?' · 記住裝置':''}</small></span>${memberAvatar('settings')}</div><div class="v7-set-row"><span><b id="v7-settings-sync-state">${H(syncState()[1])}</b><small>${CAApi.demo?'本機示意資料 · 最後更新':health?.testOnly?'隔離測試資料 · 最後同步':'Google Sheet · 最後同步'} ${H(dateLabel(lastSync))}</small></span><button class="mini-btn" data-settings-key="sync" onclick="V7.sync(true)" data-v7-busy>同步</button></div>${refreshPending&&!lastError?'<div class="v7-set-row"><p class="v7-note" role="status">正在更新雲端資料，目前顯示上次已確認的內容。</p></div>':''}${lastError?`<div class="v7-set-row"><p class="${lastErrorCode==='BUSY'?'v7-note':'v7-error'}" role="status">${H(lastError)}</p></div>`:''}${CAApi.settingsControl?`<button class="v7-action" data-settings-key="network" onclick="CAApi.settingsControl.activate()">${H(CAApi.settingsControl.label)} <span>›</span></button>`:''}</div>
   <div class="v7-set-group"><div class="v7-set-row"><span><b>節省流量模式</b><small id="v7-low-data-description">${intervalLabel()}。可隨時手動同步。</small></span><button type="button" class="v7-toggle" role="switch" aria-label="節省流量模式" aria-checked="${lowData}" aria-describedby="v7-low-data-description" data-settings-key="low-data" onclick="V7.toggleLowData()"><span class="v7-toggle-track" aria-hidden="true"><span class="v7-toggle-thumb"></span></span></button></div></div>
   <div class="v7-set-group"><div class="v7-set-row"><span>離線附件<small>${files.size} 份檔案</small></span><b>${formatBytes([...files.values()].reduce((s,f)=>s+f.blob.size,0))}</b></div><button class="v7-action" data-settings-key="download" onclick="V7.downloadAll()">全部憑證離線保存 ${fileDownloadIcon}</button></div>${pending||conflict?`<div class="v7-set-group"><div class="v7-set-row"><span><b>待同步管理</b><small>${pending} 筆 · ${conflict?H(conflict):'變更保留在本機'}</small></span></div>${conflict?conflictDetails():''}${queue.map(pendingRow).join('')}${conflict?'<div class="v7-set-row"><button class="sheet-btn-sec" data-settings-key="cloud" onclick="V7.resolveConflict(false)">採用雲端版本</button><button class="submit-btn" data-settings-key="local" onclick="V7.resolveConflict(true)">確認保留本機修改</button></div>':''}</div>`:''}<div class="v7-set-group"><button type="button" class="v7-action v7-activity-entry" data-settings-key="activity" onclick="V7.openActivity()"><span><b>近期動態</b><small>${unread?unread+' 則未讀':'查看操作紀錄'}</small></span><span class="v7-activity-trailing">${unread?`<span class="v7-activity-count">${unread>99?'99+':unread}</span>`:''}<span aria-hidden="true">›</span></span></button></div><details class="v7-set-group local-storage-panel" ${keepStorage?'open':''}>
  <summary data-settings-key="storage"><b>儲存空間</b><span>${formatBytes(used)} / 100 MB</span></summary>

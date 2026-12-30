@@ -102,6 +102,30 @@ const CardActions = (() => {
     return items;
   }
 
+  function ticketUploadSummary(record) {
+    if (!record.fileId) return '';
+    // Only the file creation event marks a completed upload. A ticket edit,
+    // Drive revision, or Sheet polling time does not establish that time.
+    const file = rec('files',record.fileId);
+    const upload = file?.seq > 0 && V7.data().history?.find(event =>
+      event.seq === file.seq && event.kind === 'files' && event.action === '新增' &&
+      event.opId?.startsWith('upload-')
+    );
+    if (upload && Number.isFinite(upload.time) && upload.time > 0) {
+      const when = new Date(upload.time);
+      if (Number.isFinite(when.getTime())) {
+        return '上傳時間 ' + when.toLocaleString('zh-TW', {
+          year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
+        });
+      }
+    }
+    // Sheet uploads and older tickets may have a date without a time.
+    const stamp = String(record.createdAt || '').trim();
+    if (!stamp) return '';
+    const label = /\d{1,2}:\d{2}/.test(stamp) ? '上傳時間 ' : '上傳日期 ';
+    return label + stamp.replace(/(\d{1,2}:\d{2}):\d{2}(?:\.\d+)?/,'$1');
+  }
+
   function planEditSummary(record) {
     const members = V7.meta()?.members || [];
     const member = value => members.find(person => person.id === value || person.label === value);
@@ -137,7 +161,8 @@ const CardActions = (() => {
     popup.innerHTML = itemsFor(kind,record).map(item =>
       `${item.groupStart ? '<div class="record-popup-heading" role="presentation">我的旅伴意願</div>' : ''}<button type="button" role="${item.vote ? 'menuitemcheckbox' : 'menuitem'}" ${item.vote ? `aria-checked="${item.selected}"` : ''} class="record-popup-item${item.danger ? ' danger' : ''}${item.selected ? ' selected' : ''}" data-record-action="${item.action}" data-record-kind="${esc(kind)}" data-record-id="${esc(id)}" ${item.disabled ? 'disabled' : ''}>${item.emoji ? `<span class="record-popup-emoji" aria-hidden="true">${item.emoji}</span>` : recordActionIcon(item.icon)}<span>${item.label}</span>${item.selected ? '<span class="record-popup-current">已選</span>' : ''}</button>`
     ).join('');
-    const summary = kind === 'plans' ? planEditSummary(record) : '';
+    const summary = kind === 'plans' ? planEditSummary(record) :
+      kind === 'tickets' ? ticketUploadSummary(record) : '';
     if (summary) {
       const footer = document.createElement('div');
       footer.className = 'record-popup-footer';
